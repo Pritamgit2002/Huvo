@@ -181,6 +181,13 @@ export function Conversation({
           <input
             value={input}
             onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              // Explicit rather than relying on implicit form submission.
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit(input);
+              }
+            }}
             placeholder="Type in English, हिंदी or Hinglish…"
             className="flex-1 rounded-lg border border-line bg-background px-3 py-2 text-sm outline-none focus:border-brand"
           />

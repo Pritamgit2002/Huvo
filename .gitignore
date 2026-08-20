@@ -21,3 +21,6 @@ out/
 .DS_Store
 .vscode/
 .idea/
+
+# Local agent tooling
+.claude/

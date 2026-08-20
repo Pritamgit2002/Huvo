@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Conversation } from "./components/Conversation";
 
 function newSessionId() {
@@ -8,7 +8,14 @@ function newSessionId() {
 }
 
 export default function Page() {
-  const [sessionId, setSessionId] = useState(newSessionId);
+  // Generated after mount, not during render: this page is prerendered at build
+  // time, and a random id would differ between the server HTML and the client,
+  // which React reports as a hydration mismatch.
+  const [sessionId, setSessionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSessionId(newSessionId());
+  }, []);
 
   return (
     <main className="flex min-h-full flex-col">
@@ -20,16 +27,20 @@ export default function Page() {
               Northstar One · Sector 79, Gurugram · 2 &amp; 3 BHK
             </p>
           </div>
-          <p className="font-mono text-[10px] text-muted">session {sessionId}</p>
+          <p className="font-mono text-[10px] text-muted">
+            {sessionId ? `session ${sessionId}` : "starting session…"}
+          </p>
         </div>
       </header>
 
       {/* Remounting on a new id gives the hook a clean transcript. */}
-      <Conversation
-        key={sessionId}
-        sessionId={sessionId}
-        onReset={() => setSessionId(newSessionId())}
-      />
+      {sessionId ? (
+        <Conversation
+          key={sessionId}
+          sessionId={sessionId}
+          onReset={() => setSessionId(newSessionId())}
+        />
+      ) : null}
     </main>
   );
 }
