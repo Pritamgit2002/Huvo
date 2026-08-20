@@ -15,7 +15,7 @@ from typing import Any, AsyncIterator
 from . import llm, store, stream, tools
 from .config import get_settings, load_prompt
 from .models import ConversationMode, Session
-from .voice_safe import VoiceSafeFilter
+from .voice_safe import OpeningFillerGate, VoiceSafeFilter
 
 OPT_OUT_REPLY = (
     "You're already on our do-not-contact list, so we won't reach out again. "
@@ -152,7 +152,11 @@ async def run_turn(
             text_id = f"t{step}"
             text_open = False
             spoken: list[str] = []
+            # Two passes over the streamed text, both enforcing prompt rules the
+            # model sometimes drifts from: Markdown removal, then a gate that
+            # drops a filler opening sentence.
             cleaner = VoiceSafeFilter()
+            gate = OpeningFillerGate()
 
             async for chunk in llm.stream_chat(messages, tools.tool_definitions()):
                 chunks.append(chunk)
@@ -166,12 +170,12 @@ async def run_turn(
                 if not text_open:
                     yield stream.text_start(text_id)
                     text_open = True
-                cleaned = cleaner.feed(content)
+                cleaned = gate.feed(cleaner.feed(content))
                 if cleaned:
                     spoken.append(cleaned)
                     yield stream.text_delta(text_id, cleaned)
 
-            tail = cleaner.flush()
+            tail = gate.feed(cleaner.flush()) + gate.flush()
             if tail and text_open:
                 spoken.append(tail)
                 yield stream.text_delta(text_id, tail)

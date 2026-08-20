@@ -198,3 +198,50 @@ def test_agent_loop_is_capped(monkeypatch):
     steps = sum(1 for p in parts if p["type"] == "start-step")
 
     assert steps == 4  # settings.max_agent_steps, not unbounded
+
+
+def test_filler_opener_is_stripped_from_the_stream(monkeypatch):
+    """The prompt bans these openers; the stream enforces it regardless."""
+
+    async def fake_stream(messages, tools=None):
+        for piece in ["I'd be ", "happy to help with that. ", "Would a weekend suit you?"]:
+            yield _chunk(piece)
+
+    monkeypatch.setattr(llm, "stream_chat", fake_stream)
+    monkeypatch.setattr(llm, "reassemble", lambda chunks, messages: _assembled("x"))
+
+    session = store.create_session()
+    parts = _parts(_collect(session, "book a visit"))
+    text = "".join(p["delta"] for p in parts if p["type"] == "text-delta")
+
+    assert text == "Would a weekend suit you?"
+    assert "happy to help" not in text
+
+
+def test_a_price_is_not_mistaken_for_a_sentence_end(monkeypatch):
+    async def fake_stream(messages, tools=None):
+        for piece in ["Three BHK ka rate 1.35 ", "crore hai. ", "Aap kab aayenge?"]:
+            yield _chunk(piece)
+
+    monkeypatch.setattr(llm, "stream_chat", fake_stream)
+    monkeypatch.setattr(llm, "reassemble", lambda chunks, messages: _assembled("x"))
+
+    session = store.create_session()
+    parts = _parts(_collect(session, "rate?"))
+    text = "".join(p["delta"] for p in parts if p["type"] == "text-delta")
+
+    assert text == "Three BHK ka rate 1.35 crore hai. Aap kab aayenge?"
+
+
+def test_a_reply_that_is_only_filler_is_kept_rather_than_emptied(monkeypatch):
+    async def fake_stream(messages, tools=None):
+        yield _chunk("Of course.")
+
+    monkeypatch.setattr(llm, "stream_chat", fake_stream)
+    monkeypatch.setattr(llm, "reassemble", lambda chunks, messages: _assembled("x"))
+
+    session = store.create_session()
+    parts = _parts(_collect(session, "hi"))
+    text = "".join(p["delta"] for p in parts if p["type"] == "text-delta")
+
+    assert text == "Of course."

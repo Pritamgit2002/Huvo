@@ -156,7 +156,43 @@ Prompt rules are best-effort. Three behaviours matter too much to leave to persu
 |---|---|
 | Never contact someone who opted out | Once `do_not_contact` is set, `/api/chat` returns a fixed line and **never calls the model again** |
 | Replies must be speakable | A streaming Markdown stripper (`backend/voice_safe.py`) removes asterisks, bullets and headings as tokens pass |
+| No filler openers | A gate holds back the opening sentence and drops it if it is pure filler ("I'd be happy to help with that.") — see the note below |
 | Stop after two failed bookings | Tracked in session state, and an explicit instruction is injected into the next turn |
+
+The filler gate earned its place empirically. On the first real scenario run the agent obeyed every
+numbered rule in the prompt's OUTPUT FORMAT block but kept drifting back to "I'd be happy to help
+with that" and "great choice", which were only banned in the prose near the bottom. Moving the ban
+into the numbered block fixed most of it; the gate handles the residue. On a call those openers cost
+the listener a second before any content arrives, so they are worth removing deterministically.
+
+---
+
+## Voice
+
+The brief asks for a text bot whose *prompt* also works for voice. Voice mode is included because it
+is the only way to actually demonstrate that claim rather than assert it: the same system prompt,
+unchanged, drives both.
+
+Turn it on with the **Voice mode** switch, then use **Hold a conversation** to talk. Speech goes to
+`/api/voice/transcribe`, the reply comes back through `/api/voice/speak` and plays automatically.
+Speaking again cuts the agent off mid-sentence, as it would on a real call.
+
+Both directions run through LiteLLM, so speech follows the same one-env-var provider rule as the
+chat model (`STT_MODEL`, `TTS_MODEL`, `TTS_VOICE`).
+
+**What changes between chat and voice:** exactly one thing. The request carries `mode: "voice"`, and
+the server appends a short block to the runtime context telling the agent it is on a call — listener
+not reader, two or three sentences, digits read one at a time, match the spoken language rather than
+any script. The prompt file itself is identical. That separation is the point.
+
+**Language is deliberately not pinned for transcription.** Customers switch between English, Hindi
+and Hinglish mid-sentence; forcing a language makes code-mixed speech transcribe badly. Whisper
+detects it, and the detected language is kept. A short domain hint (project name, "crore", "lakh",
+"site visit") is passed to improve accuracy on the vocabulary this conversation actually uses.
+
+**Degradation.** If the server cannot produce audio — no key, no credits, or a model your account
+cannot reach — the browser's own `speechSynthesis` takes over rather than voice silently breaking.
+The microphone is released as soon as recording stops, and on unmount.
 
 ---
 
@@ -207,13 +243,16 @@ said, so the record cannot inherit an agent's mistake.
 ## Tests
 
 ```bash
-pytest tests/                      # 17 unit tests, no API key, no network
+pytest tests/                      # 36 unit tests, no API key, no network
 python tests/run_scenarios.py      # 9 behavioural scenarios against a real model
 ```
 
 `pytest` covers the booking simulator's failure modes and the agent loop with the LLM faked out —
-stream well-formedness, the tool round-trip, Markdown stripping across chunk boundaries, the
-opt-out short-circuit, and the step cap.
+stream well-formedness, the tool round-trip, Markdown stripping across chunk boundaries, filler
+stripping (including a price like "1.35 crore" not being mistaken for a sentence end), the opt-out
+short-circuit, and the step cap. The voice endpoints are tested with the speech models mocked,
+covering container-format handling, oversized audio, and a provider failure becoming a 503 rather
+than a 500.
 
 `run_scenarios.py` drives real conversations and writes [`TEST_RESULTS.md`](TEST_RESULTS.md) in the
 input / expected behaviour / actual output format the brief asks for. Assertions are behavioural
@@ -241,10 +280,16 @@ a possession date, did it stack two questions.
 - Bookings are simulated; no calendar, SMS or email is sent.
 - Analytics costs one extra model call per conversation.
 - Scenario tests call a real model, so they cost tokens and are not perfectly deterministic.
-- Voice is *supported by design* — the prompt and output rules target TTS — but no telephony
-  integration is included.
+- Voice is push-to-talk in a browser, not telephony. There is no phone number, no barge-in during
+  the agent's own turn beyond stopping playback, and no streaming STT — the recording is sent once
+  you stop speaking.
+- Speech recognition needs a secure context, so voice works on `localhost` or over https, not over
+  plain http on a LAN address.
 - The Markdown stripper is intentionally blunt; it removes a line-leading `#` even in the rare case
   where it was meant literally.
+- The filler gate only strips a *leading* filler sentence. A compliment in the middle of a reply
+  ("Saturday is a great choice") is left to the prompt, which gets it right most but not all of the
+  time.
 
 ## AI tools used
 
@@ -257,8 +302,8 @@ documentation rather than assumed, which is how the outdated official FastAPI ex
 
 ```
 prompts/          system_prompt.md, analytics_prompt.md   ← the primary deliverable
-backend/          FastAPI app: agent loop, tools, booking sim, stream encoder
-frontend/         Next.js static export, AI SDK useChat client
+backend/          FastAPI app: agent loop, tools, booking sim, stream encoder, voice
+frontend/         Next.js static export, AI SDK useChat client, mic + playback
 tests/            unit tests + behavioural scenario runner
 TEST_RESULTS.md   generated by tests/run_scenarios.py
 ```

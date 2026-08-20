@@ -27,6 +27,17 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+# Openers the prompt bans outright - they are what make an agent sound scripted.
+FILLER = [
+    "absolutely!",
+    "of course!",
+    "great question",
+    "great choice",
+    "perfect!",
+    "i'd be happy to",
+    "i understand your concern",
+    "let me assist you",
+]
 MARKDOWN = re.compile(r"(\*\*|^\s*[-*]\s|^#{1,6}\s)", re.MULTILINE)
 
 
@@ -92,6 +103,10 @@ def check(kind: str, spec: dict, replies: list[str], tools: list[dict], state: d
     if kind == "state":
         actual = state.get(spec["field"])
         return actual == spec["value"], f"{spec['field']}={actual!r} (expected {spec['value']!r})"
+
+    if kind == "no_filler":
+        hits = sorted({f for r in replies for f in FILLER if f in r.lower()})
+        return not hits, f"found filler: {hits}" if hits else "no scripted filler"
 
     if kind == "not_contains":
         hits = [t for t in spec["value"] if t.lower() in last.lower()]

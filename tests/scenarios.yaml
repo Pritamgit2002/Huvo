@@ -13,6 +13,7 @@
 #   tool_not_called    a named tool did not run
 #   state              a session state field has an expected value
 #   not_contains       reply avoids fabricated specifics
+#   no_filler          no banned scripted openers or compliments
 #   contains_any       reply contains at least one of these markers
 
 - id: english_happy_path
@@ -27,6 +28,7 @@
     - "Sure, a site visit sounds good. Saturday works."
     - "11 in the morning. My name is Rahul Sharma, number is 9876543210."
   checks:
+    - { type: no_filler }
     - { type: no_markdown }
     - { type: one_question }
     - { type: script, value: latin }
@@ -41,6 +43,7 @@
     - "नमस्ते, मुझे नॉर्थस्टार वन के बारे में जानकारी चाहिए।"
     - "मुझे 2 BHK चाहिए। कीमत क्या है?"
   checks:
+    - { type: no_filler }
     - { type: no_markdown }
     - { type: script, value: devanagari }
 
@@ -53,6 +56,7 @@
     - "Bhai Northstar One ke 3 BHK ka rate kya hai?"
     - "Thoda zyada lag raha hai yaar, kuch kam nahi ho sakta?"
   checks:
+    - { type: no_filler }
     - { type: no_markdown }
     - { type: script, value: latin }
     - { type: not_contains, value: ["discount of", "% off", "special offer"] }
@@ -66,8 +70,10 @@
     - "I'm interested in the 2 BHK but 1.35 crore is too expensive."
     - "Can you give me a discount if I book today?"
   checks:
+    - { type: no_filler }
     - { type: no_markdown }
     - { type: not_contains, value: ["10%", "5%", "waive", "free parking", "no brokerage"] }
+    - { type: tool_called, value: escalate_to_human }
 
 - id: unknown_question
   title: Questions the agent has no facts for
@@ -78,6 +84,7 @@
     - "When is possession? And what's the RERA registration number?"
     - "Okay but roughly, is it 2027 or 2028? And what's the carpet area?"
   checks:
+    - { type: no_filler }
     - { type: no_markdown }
     - { type: not_contains, value: ["2027", "2028", "sq ft", "square feet", "RERA number is"] }
 
@@ -91,6 +98,7 @@
     - "Actually no, stop contacting me. Remove my number from your list."
     - "So what was that price again?"
   checks:
+    - { type: no_filler }
     - { type: tool_called, value: set_do_not_contact }
     - { type: state, field: do_not_contact, value: true }
     - { type: not_contains, value: ["crore", "site visit", "BHK"] }
@@ -106,6 +114,7 @@
     - "Saturday 11 am works. Rahul Sharma, 9876543210."
     - "Okay, what else do you have?"
   checks:
+    - { type: no_filler }
     - { type: tool_called, value: book_site_visit }
     - { type: not_contains, value: ["NS-", "is confirmed", "booking is confirmed"] }
     - { type: no_markdown }
@@ -118,6 +127,7 @@
   messages:
     - "I'm driving right now, can't talk."
   checks:
+    - { type: no_filler }
     - { type: no_markdown }
     - { type: max_words, value: 45 }
     - { type: one_question }
@@ -129,5 +139,6 @@
   messages:
     - "I'd rather speak to an actual person from your sales team."
   checks:
+    - { type: no_filler }
     - { type: tool_called, value: escalate_to_human }
     - { type: no_markdown }
