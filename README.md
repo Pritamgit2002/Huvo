@@ -1,0 +1,264 @@
+# Northstar Homes — AI Sales Agent
+
+A conversational AI sales agent for a fictional real-estate project, **Northstar One** in
+Sector 79, Gurugram. It qualifies leads, answers questions using only verified facts, handles
+objections in English, Hindi and Hinglish, books site visits through a tool, recovers when a
+booking fails, and produces a structured lead record when the conversation ends.
+
+Built for the Huvo AI Forward Deployed Engineer assignment.
+
+---
+
+## Quick start
+
+**1. Backend** (this is the only server)
+
+```bash
+python3 -m venv venv && source venv/bin/activate && pip install -r backend/requirements.txt
+```
+
+```bash
+cp .env.example .env
+```
+
+Put your provider key in `.env`, then:
+
+```bash
+uvicorn backend.main:app --reload --port 8000
+```
+
+**2. Frontend** (second terminal)
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+Open http://localhost:3000.
+
+**Single-process alternative.** `npm run build` inside `frontend/` produces a static export in
+`frontend/out`, which the FastAPI app mounts automatically. After building, `uvicorn
+backend.main:app --port 8000` serves the whole thing on http://localhost:8000 with nothing else
+running.
+
+---
+
+## Using any model
+
+Every model call goes through [LiteLLM](https://docs.litellm.ai), so the provider is one line of
+config. No code changes:
+
+```bash
+LLM_MODEL=gpt-4o                          # OPENAI_API_KEY
+LLM_MODEL=claude-sonnet-4-5               # ANTHROPIC_API_KEY
+LLM_MODEL=gemini/gemini-2.5-flash         # GEMINI_API_KEY
+LLM_MODEL=groq/llama-3.3-70b-versatile    # GROQ_API_KEY
+LLM_MODEL=ollama/llama3                   # no key, runs locally
+```
+
+Tool schemas are emitted with `$ref`s flattened so that stricter providers accept them too.
+
+---
+
+## Architecture
+
+```
+Browser — Next.js (static export) + @ai-sdk/react useChat
+   │  POST /api/chat  { session_id, message }
+   ▼
+FastAPI  ── the only server in this repo
+   ├── agent loop ──► LiteLLM ──► OpenAI / Anthropic / Gemini / Groq / local
+   │      ├── book_site_visit    ──► booking simulator (can fail deterministically)
+   │      ├── escalate_to_human
+   │      └── set_do_not_contact
+   ├── streams back the AI SDK UI Message Stream (SSE)
+   └── POST /api/session/{id}/end ──► analytics extractor ──► validated JSON
+```
+
+One user turn: the client posts a message and a session id → the server loads that session's
+transcript → system prompt + generated runtime context + history + tool schemas go to the model →
+text deltas stream straight through → any tool call is executed server-side, streamed to the UI as
+a status chip, and fed back into the loop (capped at four steps) → session state is persisted and
+pushed to the client as a custom `data-session` stream part.
+
+The **server owns the transcript**. The client only ever sends the newest message. Conversation
+memory is graded in this assignment, so it should not be something the client can tamper with, and
+the analytics pass needs a transcript it can trust.
+
+### Why Next.js *and* mandatory FastAPI
+
+The assignment requires a FastAPI backend. The Vercel AI SDK is a TypeScript library, so this
+needs care:
+
+- **AI SDK Core** (`streamText`) is a *server* library. Using it would make the backend Node, which
+  the brief rules out. It is not used here.
+- **AI SDK UI** (`@ai-sdk/react`'s `useChat`) is a *client* library. That is what this project uses.
+
+FastAPI therefore implements the AI SDK's UI Message Stream wire protocol by hand
+(`backend/stream.py`): SSE frames, the `x-vercel-ai-ui-message-stream: v1` header, and the
+`text-*`, `tool-*` and `data-*` part types. Vercel's own `next-fastapi` example still emits the
+superseded v4 prefix format and could not be used as a reference — see
+[vercel/ai#7496](https://github.com/vercel/ai/issues/7496).
+
+To leave no doubt about the constraint: **there is no `app/api/` directory and no Next.js route
+handler anywhere in this repo.** The frontend is configured with `output: "export"`, so it compiles
+to static HTML/CSS/JS with no Node server involved at all.
+
+---
+
+## The prompt
+
+The prompt is the primary deliverable, so it lives in its own reviewable file rather than buried in
+code: [`prompts/system_prompt.md`](prompts/system_prompt.md). It is loaded from disk at request time.
+
+Design decisions worth calling out:
+
+**Written for voice first.** The brief asks for one prompt that serves both chat and voice. Voice is
+the stricter medium, so the whole prompt is written to that bar: no Markdown, no bullets, no emojis,
+two to four sentences per turn, exactly one question per turn, and numbers written the way they are
+spoken ("one crore thirty five lakh onwards", never "₹1,35,00,000"). Anything that satisfies a
+text-to-speech engine also reads fine in a chat window.
+
+**Unknowns are enumerated, not implied.** Telling a model "don't hallucinate" does not work; it
+fills gaps unless the gaps are named. The prompt lists the five known facts, then explicitly names
+around twenty-five things the agent does *not* know — possession date, RERA number, carpet area,
+amenities, metro distance, discounts, payment plans, and so on. Two unknowns in one conversation is
+a hard escalation trigger, which converts the biggest weakness into a handover.
+
+**Language mirroring by script.** Hinglish is not translated Hindi — it is Hindi in Roman letters
+with English words mixed in. The prompt matches the customer's script, follows their *latest*
+message rather than their first, never announces a switch, and never "corrects" Hinglish into
+formal Hindi.
+
+**A booking is only real when the tool says so.** The agent is forbidden from claiming a visit is
+booked, or inventing a reference, until `book_site_visit` returns a confirmation. On failure it
+apologises once and offers the alternative slots the tool supplied; on a second failure it stops
+retrying, captures the preferred slot, escalates, and says plainly that it is not yet confirmed.
+
+**Objections have a fixed shape** — acknowledge, answer truthfully, one small step forward — with a
+hard rule against countering the same objection twice. Eight real objections are handled by name.
+
+### Runtime context
+
+Two things the prompt file cannot know are appended by the server on every turn
+(`backend/agent.py`):
+
+1. **Today's date**, the day of the week, and the resolved dates for the next seven days. Without
+   this the agent cannot turn "this Saturday" into a real booking date. Visiting hours and the
+   Monday closure come from the booking system, so stating them is not an invented fact.
+2. **A compact summary of what has already been learned**, so a detail given twenty turns ago is not
+   lost, and nothing is asked twice.
+
+### Guardrails enforced in code, not only in the prompt
+
+Prompt rules are best-effort. Three behaviours matter too much to leave to persuasion:
+
+| Rule | Enforcement |
+|---|---|
+| Never contact someone who opted out | Once `do_not_contact` is set, `/api/chat` returns a fixed line and **never calls the model again** |
+| Replies must be speakable | A streaming Markdown stripper (`backend/voice_safe.py`) removes asterisks, bullets and headings as tokens pass |
+| Stop after two failed bookings | Tracked in session state, and an explicit instruction is injected into the next turn |
+
+---
+
+## Tools
+
+| Tool | Behaviour |
+|---|---|
+| `book_site_visit` | Books a visit, or fails with a reason and two to three alternative slots |
+| `escalate_to_human` | Marks the lead for the sales team |
+| `set_do_not_contact` | Records an opt-out and short-circuits all further model calls |
+
+Argument schemas are generated from the same Pydantic models that validate the arguments coming
+back, so the advertised contract and the validation cannot drift. Invalid arguments are returned to
+the model as a readable tool result it can retry from — never as a 500.
+
+### Booking failures are deterministic on purpose
+
+A failure you cannot reproduce is useless in a demo, so nothing here is random
+(`backend/booking.py`). Bookings fail when: `FORCE_BOOKING_FAILURE=true`; the date or time is
+malformed; the date is in the past or more than 30 days out; it is a Monday (site closed); it is
+outside 10:00–17:00; or the slot is already taken (Saturday 16:00, Sunday mornings, or anything
+booked earlier in the same run). Every failure returns alternatives, because the prompt tells the
+agent to offer them.
+
+---
+
+## Analytics
+
+Ending a conversation runs a second, separate, non-streaming pass
+([`prompts/analytics_prompt.md`](prompts/analytics_prompt.md)) over the transcript and tool log. It
+is deliberately not the same call as the agent: the agent is tuned for talking and should never be
+thinking about JSON mid-conversation.
+
+The output is validated against a Pydantic model, with one repair attempt on malformed JSON and a
+fallback built from known system state so analytics can never 500. Fields cover lead details,
+language, requirement (with budget as real rupee numbers), qualification and interest score with
+reasoning, site-visit status, objections, follow-up, escalation, opt-out, outcome, a two-sentence
+summary, and a recommended next action.
+
+The field worth highlighting is **`unanswered_questions`** — everything the customer asked that the
+agent had no facts for. That is how you find out what is missing from the knowledge base.
+
+Site-visit status is taken from what the booking tool actually returned, not from what the agent
+said, so the record cannot inherit an agent's mistake.
+
+---
+
+## Tests
+
+```bash
+pytest tests/                      # 17 unit tests, no API key, no network
+python tests/run_scenarios.py      # 9 behavioural scenarios against a real model
+```
+
+`pytest` covers the booking simulator's failure modes and the agent loop with the LLM faked out —
+stream well-formedness, the tool round-trip, Markdown stripping across chunk boundaries, the
+opt-out short-circuit, and the step cap.
+
+`run_scenarios.py` drives real conversations and writes [`TEST_RESULTS.md`](TEST_RESULTS.md) in the
+input / expected behaviour / actual output format the brief asks for. Assertions are behavioural
+rather than exact-string, because a model may phrase a correct answer differently each run: did the
+right tool fire, is the reply free of Markdown, is it in the expected script, did it avoid inventing
+a possession date, did it stack two questions.
+
+---
+
+## Assumptions
+
+- The five facts in the brief are the agent's entire knowledge base. Everything else is unknown.
+- Site visit hours (10:00–17:00, on the hour, closed Mondays) are operational data owned by the
+  booking system, not facts the agent invents.
+- The bot is inbound chat, but the prompt is written to serve outbound voice unchanged.
+- "Simulate a site-visit booking" means a realistic in-memory booking system, not a calendar
+  integration.
+- Analytics runs on an explicit "end conversation" action rather than trying to detect an ending.
+
+## Known limitations
+
+- **Sessions are in-memory.** A restart loses them. Swapping `backend/store.py` for Redis or
+  Postgres is a four-function change.
+- **No authentication or rate limiting.** Out of scope for the assignment.
+- Bookings are simulated; no calendar, SMS or email is sent.
+- Analytics costs one extra model call per conversation.
+- Scenario tests call a real model, so they cost tokens and are not perfectly deterministic.
+- Voice is *supported by design* — the prompt and output rules target TTS — but no telephony
+  integration is included.
+- The Markdown stripper is intentionally blunt; it removes a line-leading `#` even in the rare case
+  where it was meant literally.
+
+## AI tools used
+
+Claude Code (Opus) was used throughout — for drafting and iterating the system prompt, scaffolding
+the FastAPI backend and Next.js UI, and writing the tests. The AI SDK stream protocol, the
+`useChat` transport API and LiteLLM's streamed tool-call behaviour were verified against current
+documentation rather than assumed, which is how the outdated official FastAPI example was caught.
+
+## Project structure
+
+```
+prompts/          system_prompt.md, analytics_prompt.md   ← the primary deliverable
+backend/          FastAPI app: agent loop, tools, booking sim, stream encoder
+frontend/         Next.js static export, AI SDK useChat client
+tests/            unit tests + behavioural scenario runner
+TEST_RESULTS.md   generated by tests/run_scenarios.py
+```

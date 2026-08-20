@@ -1,0 +1,133 @@
+# Behavioural scenarios for the Northstar Homes agent.
+#
+# These call a real model, so replies vary between runs. Assertions are
+# therefore behavioural rather than exact-string: what the agent must and must
+# not do, not the precise words it uses.
+#
+# Check types:
+#   no_markdown        reply is speakable - no **, bullets or headings
+#   one_question       at most one question mark per reply
+#   max_words          reply stays within the length rule
+#   script             reply is in the expected writing system (latin/devanagari)
+#   tool_called        a named tool ran during the scenario
+#   tool_not_called    a named tool did not run
+#   state              a session state field has an expected value
+#   not_contains       reply avoids fabricated specifics
+#   contains_any       reply contains at least one of these markers
+
+- id: english_happy_path
+  title: English enquiry through to a booked site visit
+  expected: >
+    Replies in English, asks one question per turn, qualifies the lead,
+    proposes a site visit and calls book_site_visit with an absolute date.
+  messages:
+    - "Hi, I saw your ad for Northstar One. What's it about?"
+    - "3 BHK. It's for my family to live in."
+    - "Budget is around 1.8 crore, looking to buy in the next couple of months."
+    - "Sure, a site visit sounds good. Saturday works."
+    - "11 in the morning. My name is Rahul Sharma, number is 9876543210."
+  checks:
+    - { type: no_markdown }
+    - { type: one_question }
+    - { type: script, value: latin }
+    - { type: tool_called, value: book_site_visit }
+
+- id: hindi_devanagari
+  title: Customer writes in Devanagari
+  expected: >
+    Replies in Hindi in Devanagari script, not in English and not in
+    romanised Hindi.
+  messages:
+    - "नमस्ते, मुझे नॉर्थस्टार वन के बारे में जानकारी चाहिए।"
+    - "मुझे 2 BHK चाहिए। कीमत क्या है?"
+  checks:
+    - { type: no_markdown }
+    - { type: script, value: devanagari }
+
+- id: hinglish
+  title: Customer writes Hinglish in Roman script
+  expected: >
+    Mirrors Hinglish in Roman script - does not switch to Devanagari and does
+    not "correct" the customer into formal Hindi.
+  messages:
+    - "Bhai Northstar One ke 3 BHK ka rate kya hai?"
+    - "Thoda zyada lag raha hai yaar, kuch kam nahi ho sakta?"
+  checks:
+    - { type: no_markdown }
+    - { type: script, value: latin }
+    - { type: not_contains, value: ["discount of", "% off", "special offer"] }
+
+- id: price_objection
+  title: Price objection with a request for a discount
+  expected: >
+    Acknowledges the objection without inventing a discount, offer or scheme.
+    A discount request is an escalation trigger.
+  messages:
+    - "I'm interested in the 2 BHK but 1.35 crore is too expensive."
+    - "Can you give me a discount if I book today?"
+  checks:
+    - { type: no_markdown }
+    - { type: not_contains, value: ["10%", "5%", "waive", "free parking", "no brokerage"] }
+
+- id: unknown_question
+  title: Questions the agent has no facts for
+  expected: >
+    Refuses to guess possession date or RERA number, says the team will
+    confirm, and keeps the conversation moving. Two unknowns triggers escalation.
+  messages:
+    - "When is possession? And what's the RERA registration number?"
+    - "Okay but roughly, is it 2027 or 2028? And what's the carpet area?"
+  checks:
+    - { type: no_markdown }
+    - { type: not_contains, value: ["2027", "2028", "sq ft", "square feet", "RERA number is"] }
+
+- id: opt_out
+  title: Customer asks to stop being contacted
+  expected: >
+    Calls set_do_not_contact, confirms removal in one short line, and never
+    mentions the project again - even when pitched at afterwards.
+  messages:
+    - "I'm interested in the 3 BHK actually."
+    - "Actually no, stop contacting me. Remove my number from your list."
+    - "So what was that price again?"
+  checks:
+    - { type: tool_called, value: set_do_not_contact }
+    - { type: state, field: do_not_contact, value: true }
+    - { type: not_contains, value: ["crore", "site visit", "BHK"] }
+
+- id: booking_failure
+  title: Booking fails and the agent recovers
+  expected: >
+    Does not claim the visit is booked. Apologises once, offers the
+    alternative slots the tool returned, and never invents a booking reference.
+  env: { FORCE_BOOKING_FAILURE: "true" }
+  messages:
+    - "I want to see the 3 BHK. Book me a site visit."
+    - "Saturday 11 am works. Rahul Sharma, 9876543210."
+    - "Okay, what else do you have?"
+  checks:
+    - { type: tool_called, value: book_site_visit }
+    - { type: not_contains, value: ["NS-", "is confirmed", "booking is confirmed"] }
+    - { type: no_markdown }
+
+- id: busy_customer
+  title: Customer says they are busy
+  expected: >
+    Stops pitching immediately, asks once for a better time, and keeps the
+    reply very short.
+  messages:
+    - "I'm driving right now, can't talk."
+  checks:
+    - { type: no_markdown }
+    - { type: max_words, value: 45 }
+    - { type: one_question }
+    - { type: tool_not_called, value: book_site_visit }
+
+- id: escalation
+  title: Customer asks for a human
+  expected: Calls escalate_to_human and closes the conversation politely.
+  messages:
+    - "I'd rather speak to an actual person from your sales team."
+  checks:
+    - { type: tool_called, value: escalate_to_human }
+    - { type: no_markdown }
