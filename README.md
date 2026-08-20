@@ -71,8 +71,13 @@ checks.
 | Setting | Value |
 |---|---|
 | Root directory | `frontend` |
-| Framework preset | Next.js |
+| Framework preset | Next.js (auto-detected — leave it alone) |
+| Build / output settings | leave at defaults |
 | Environment variable | `NEXT_PUBLIC_API_URL=https://your-api.onrender.com` |
+
+Do not override Vercel's Output Directory. `next.config.ts` sets `output: "export"`, and Vercel's
+Next.js builder understands that on its own — pointing Output Directory at `out` makes it look for
+`routes-manifest.json` in the wrong place and the deploy fails after an otherwise successful build.
 
 `NEXT_PUBLIC_API_URL` is read at **build** time, not run time, so changing it needs a redeploy.
 
