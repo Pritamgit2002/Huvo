@@ -36,12 +36,18 @@ export function useVoice({ onTranscript }: Options) {
   const [transcribing, setTranscribing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Live input level, 0-1. Shown while recording so a dead microphone is
+  // visible immediately rather than being discovered after transcription.
+  const [level, setLevel] = useState(0);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const peakRef = useRef(0);
 
   useEffect(() => {
     setSupported(
@@ -51,10 +57,50 @@ export function useVoice({ onTranscript }: Options) {
     );
   }, []);
 
+  const stopMetering = useCallback(() => {
+    if (meterTimerRef.current) {
+      clearInterval(meterTimerRef.current);
+      meterTimerRef.current = null;
+    }
+    void audioCtxRef.current?.close().catch(() => {});
+    audioCtxRef.current = null;
+    setLevel(0);
+  }, []);
+
+  /** Watch the incoming signal so silence can be reported as silence. */
+  const startMetering = useCallback((stream: MediaStream) => {
+    try {
+      const context = new AudioContext();
+      audioCtxRef.current = context;
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      context.createMediaStreamSource(stream).connect(analyser);
+
+      const samples = new Uint8Array(analyser.fftSize);
+      peakRef.current = 0;
+
+      meterTimerRef.current = setInterval(() => {
+        analyser.getByteTimeDomainData(samples);
+        let sum = 0;
+        for (const sample of samples) {
+          const centred = (sample - 128) / 128;
+          sum += centred * centred;
+        }
+        const rms = Math.sqrt(sum / samples.length);
+        peakRef.current = Math.max(peakRef.current, rms);
+        setLevel(Math.min(1, rms * 6));
+      }, 100);
+    } catch {
+      // Metering is a diagnostic aid; recording still works without it.
+      peakRef.current = 1;
+    }
+  }, []);
+
   const releaseMicrophone = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-  }, []);
+    stopMetering();
+  }, [stopMetering]);
 
   const stopSpeaking = useCallback(() => {
     if (audioRef.current) {
@@ -148,6 +194,7 @@ export function useVoice({ onTranscript }: Options) {
         audio: { echoCancellation: true, noiseSuppression: true },
       });
       streamRef.current = stream;
+      startMetering(stream);
 
       const mimeType = pickMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -165,6 +212,20 @@ export function useVoice({ onTranscript }: Options) {
 
         if (blob.size === 0) {
           setError("Nothing was recorded. Check the microphone permission.");
+          return;
+        }
+
+        // A microphone that is permitted but not actually capturing returns a
+        // valid, correctly sized recording of pure silence. On macOS this
+        // happens when the browser has permission but the OS has not granted
+        // the browser microphone access. Transcribing it produces confident
+        // nonsense, so stop here instead.
+        if (peakRef.current < 0.005) {
+          setError(
+            "The microphone was open but captured no sound. On macOS check " +
+              "System Settings, Privacy & Security, Microphone, and make sure " +
+              "your browser is enabled — then fully quit and reopen it.",
+          );
           return;
         }
 
@@ -197,7 +258,7 @@ export function useVoice({ onTranscript }: Options) {
       releaseMicrophone();
       setError("Microphone access was blocked. Allow it in your browser settings.");
     }
-  }, [onTranscript, releaseMicrophone, stopSpeaking]);
+  }, [onTranscript, releaseMicrophone, startMetering, stopSpeaking]);
 
   const stopRecording = useCallback(() => {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
@@ -210,6 +271,8 @@ export function useVoice({ onTranscript }: Options) {
     return () => {
       if (recorderRef.current?.state === "recording") recorderRef.current.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
+      if (meterTimerRef.current) clearInterval(meterTimerRef.current);
+      void audioCtxRef.current?.close().catch(() => {});
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
       if (typeof window !== "undefined" && window.speechSynthesis) {
         window.speechSynthesis.cancel();
@@ -219,6 +282,7 @@ export function useVoice({ onTranscript }: Options) {
 
   return {
     supported,
+    level,
     recording,
     transcribing,
     speaking,

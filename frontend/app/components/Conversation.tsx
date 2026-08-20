@@ -202,6 +202,7 @@ export function Conversation({
               setVoiceMode((on) => !on);
             }}
             supported={voice.supported}
+            level={voice.level}
             recording={voice.recording}
             transcribing={voice.transcribing}
             speaking={voice.speaking}

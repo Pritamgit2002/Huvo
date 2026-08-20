@@ -236,3 +236,42 @@ def test_a_real_transcription_error_is_not_swallowed_by_the_fallback(monkeypatch
 
     with pytest.raises(voice.VoiceError):
         asyncio.run(voice.transcribe(b"audio", "audio/webm"))
+
+
+# --------------------------------------------------------------------------
+# Silence must not become confident nonsense
+# --------------------------------------------------------------------------
+
+def test_prompt_echo_from_silence_is_discarded(monkeypatch, client):
+    """A microphone producing no signal makes the model continue our own hint.
+
+    Passing that on as if the customer had said it is worse than admitting
+    nothing was heard, so it is discarded.
+    """
+
+    async def fake(**kwargs):
+        return SimpleNamespace(text=voice.DOMAIN_HINT, language=None, duration=2.0)
+
+    monkeypatch.setattr(litellm, "atranscription", fake)
+
+    response = client.post(
+        "/api/voice/transcribe",
+        files={"audio": ("clip.webm", b"silent-audio", "audio/webm")},
+    )
+    assert response.status_code == 200
+    assert response.json()["text"] == ""
+
+
+@pytest.mark.parametrize(
+    "text,discarded",
+    [
+        ("crore lakh site visit booking possession", True),
+        ("Northstar Homes Northstar One Sector 79 Gurugram crore lakh RERA", True),
+        ("site visit", False),           # too short to judge; a real utterance
+        ("I want to book a site visit please", False),
+        ("Mujhe 3 BHK chahiye Sector 79 mein", False),
+        ("नमस्ते, मुझे दो बीएचके की कीमत जाननी है।", False),
+    ],
+)
+def test_echo_detection_leaves_real_speech_alone(text, discarded):
+    assert voice._is_prompt_echo(text) is discarded

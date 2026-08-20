@@ -196,6 +196,15 @@ and Hinglish mid-sentence; forcing a language makes code-mixed speech transcribe
 detects it, and the detected language is kept. A short domain hint (project name, "crore", "lakh",
 "site visit") is passed to improve accuracy on the vocabulary this conversation actually uses.
 
+**Silence is treated as silence.** This one is worth knowing about: transcription models fill silence
+by continuing whatever prompt they were given, so a microphone that is permitted but not actually
+capturing comes back as the domain hint itself — confident nonsense rather than an error. Two guards
+catch it. The browser meters the input signal live while recording and refuses to send a recording
+that never rose above the noise floor, and the server discards a transcript that is mostly hint
+vocabulary. The most common cause on macOS is the browser holding permission while the OS has not
+granted the browser microphone access, in which case `getUserMedia` succeeds and hands back a track
+of pure zeros.
+
 **Degradation.** If the server cannot produce audio — no key, no credits, or a model your account
 cannot reach — the browser's own `speechSynthesis` takes over rather than voice silently breaking.
 The microphone is released as soon as recording stops, and on unmount.

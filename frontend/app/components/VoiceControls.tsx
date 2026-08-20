@@ -4,6 +4,7 @@ interface Props {
   enabled: boolean;
   onToggleEnabled: () => void;
   supported: boolean;
+  level: number;
   recording: boolean;
   transcribing: boolean;
   speaking: boolean;
@@ -25,6 +26,7 @@ export function VoiceControls({
   enabled,
   onToggleEnabled,
   supported,
+  level,
   recording,
   transcribing,
   speaking,
@@ -72,8 +74,25 @@ export function VoiceControls({
             recording ? "animate-pulse bg-white" : "bg-danger"
           }`}
         />
-        {recording ? "Stop and send" : "Hold a conversation"}
+        {recording ? "Stop and send" : "Speak"}
       </button>
+
+      {recording ? (
+        <span className="flex items-center gap-1.5 text-[11px] text-muted">
+          <span
+            className="h-1.5 w-24 overflow-hidden rounded-full bg-line"
+            title="Microphone input level"
+          >
+            <span
+              className={`block h-full rounded-full transition-[width] duration-100 ${
+                level > 0.03 ? "bg-accent" : "bg-danger"
+              }`}
+              style={{ width: `${Math.max(2, Math.round(level * 100))}%` }}
+            />
+          </span>
+          {level > 0.03 ? "hearing you" : "no sound yet — speak up"}
+        </span>
+      ) : null}
 
       {transcribing ? <span className="text-[11px] text-muted">Transcribing…</span> : null}
 

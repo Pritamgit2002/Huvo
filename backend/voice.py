@@ -42,6 +42,27 @@ class VoiceError(RuntimeError):
     """Raised when speech synthesis or transcription is unavailable."""
 
 
+_HINT_WORDS = {w.strip(" ,.").lower() for w in DOMAIN_HINT.replace(",", " ").split() if w.strip()}
+
+
+def _is_prompt_echo(text: str) -> bool:
+    """Detect the model handing our own hint back to us.
+
+    Transcription models fill silence by continuing whatever prompt they were
+    given, so a microphone producing no signal comes back as the domain hint
+    rather than as an error. Sending that on to the agent as if the customer
+    had said it is far worse than admitting nothing was heard.
+    """
+    words = [w.strip(" ,.!?").lower() for w in text.split()]
+    words = [w for w in words if w]
+    # Short utterances are left alone: a customer may genuinely just say
+    # "site visit". The echo is always a long run of hint vocabulary.
+    if len(words) < 4 or len(words) > 40:
+        return False
+    overlap = sum(1 for w in words if w in _HINT_WORDS) / len(words)
+    return overlap >= 0.75
+
+
 def extension_for(content_type: str | None) -> str:
     base = (content_type or "").split(";")[0].strip().lower()
     return _EXTENSION_BY_MIME.get(base, "webm")
@@ -92,6 +113,8 @@ async def transcribe(audio: bytes, content_type: str | None) -> TranscriptionRes
             raise VoiceError(f"Could not transcribe the audio: {retry_exc}") from retry_exc
 
     text = (getattr(response, "text", "") or "").strip()
+    if _is_prompt_echo(text):
+        text = ""
     language = getattr(response, "language", None)
     duration = getattr(response, "duration", None)
     return TranscriptionResult(
