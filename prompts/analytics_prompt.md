@@ -25,12 +25,19 @@ is to help the next human pick up the thread:
 
 - `interest_level` and `interest_score` are judgements. Base them on observable signals: did they ask
   questions back, did they give personal details, did they agree to a visit, how long did they stay
-  engaged, what did they object to.
+  engaged, what did they object to. **`interest_score` is on a scale of 0 to 100, not 0 to 10.** A
+  booked site visit is 80 or above; a flat refusal is under 20.
 - `next_best_action` is your recommendation to the sales team, in one sentence.
 
-Budget is stored in rupees as a plain number. "Around 1.5 crore" becomes `15000000`. "1.4 to 1.6"
-becomes a min of `14000000` and a max of `16000000`. If they only said "tight budget" with no figure,
-leave the numbers null and put their words in `budget_raw`.
+Budget is stored in rupees as a plain number, and you must convert it whenever a figure was said at
+all. One crore is `10000000` and one lakh is `100000`.
+
+- A single figure fills both ends: "around 1.9 crore" becomes a min *and* a max of `19000000`.
+- A range fills them separately: "1.4 to 1.6 crore" becomes `14000000` and `16000000`.
+- An upper bound sets the max only: "under 1.5 crore" becomes a max of `15000000`.
+- Only when no figure was said at all do both stay null.
+
+`budget_raw` always keeps their own words, whether or not you could convert them.
 
 `site_visit.status` must reflect what the booking tool actually returned, not what the agent said. If
 the tool never returned a confirmation, the status is not `confirmed`.
@@ -69,7 +76,7 @@ If `do_not_contact` is true, `follow_up_required` must be false. That pair shoul
   "qualification": {
     "status": "qualified | partially_qualified | unqualified | not_assessed",
     "interest_level": "hot | warm | cold | not_interested",
-    "interest_score": 0,
+    "interest_score": "integer 0-100",
     "reasoning": "one sentence on why this score"
   },
   "site_visit": {
