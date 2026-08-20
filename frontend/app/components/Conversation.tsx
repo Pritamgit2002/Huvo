@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import {
@@ -9,7 +9,9 @@ import {
   type BookingToolOutput,
   type LeadState,
 } from "@/lib/types";
+import { useVoice } from "@/lib/useVoice";
 import { ToolChip } from "./ToolChip";
+import { VoiceControls } from "./VoiceControls";
 import { SessionPanel } from "./SessionPanel";
 import { AnalyticsPanel } from "./AnalyticsPanel";
 
@@ -38,7 +40,15 @@ export function Conversation({
   const [report, setReport] = useState<AnalyticsReport | null>(null);
   const [analysing, setAnalysing] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [voiceMode, setVoiceMode] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Read inside the transport closure, which is created once on mount.
+  const voiceModeRef = useRef(false);
+  voiceModeRef.current = voiceMode;
+  // useChat.onFinish needs speak(), and useVoice needs submit(); each is defined
+  // after the other, so they are reached through refs.
+  const speakRef = useRef<((text: string) => Promise<void>) | null>(null);
+  const submitRef = useRef<(text: string) => void>(() => {});
 
   const { messages, sendMessage, status, error } = useChat({
     // The chat id doubles as the backend session id, so one identifier keeps
@@ -53,12 +63,19 @@ export function Conversation({
           body: {
             session_id: id,
             message: last ? textOf(last.parts as { type: string; text?: string }[]) : "",
+            // Voice mode adds call-specific guidance to the same system prompt.
+            mode: voiceModeRef.current ? "voice" : "chat",
           },
         };
       },
     }),
     onData: (part) => {
       if (part.type === "data-session") setLeadState(part.data as LeadState);
+    },
+    onFinish: ({ message, isError, isAbort }) => {
+      if (isError || isAbort || !voiceModeRef.current) return;
+      const spoken = textOf(message.parts as { type: string; text?: string }[]);
+      if (spoken.trim()) void speakRef.current?.(spoken);
     },
   });
 
@@ -74,6 +91,12 @@ export function Conversation({
     setInput("");
     void sendMessage({ text: trimmed });
   }
+  submitRef.current = submit;
+
+  const voice = useVoice({
+    onTranscript: useCallback((text: string) => submitRef.current(text), []),
+  });
+  speakRef.current = voice.speak;
 
   async function generateAnalytics() {
     setAnalysing(true);
@@ -171,12 +194,34 @@ export function Conversation({
           <div ref={bottomRef} />
         </div>
 
+        <div className="border-t border-line pt-2">
+          <VoiceControls
+            enabled={voiceMode}
+            onToggleEnabled={() => {
+              if (voiceMode) voice.stopSpeaking();
+              setVoiceMode((on) => !on);
+            }}
+            supported={voice.supported}
+            recording={voice.recording}
+            transcribing={voice.transcribing}
+            speaking={voice.speaking}
+            busy={busy}
+            error={voice.error}
+            onStart={() => {
+              if (!voiceMode) setVoiceMode(true);
+              void voice.startRecording();
+            }}
+            onStop={voice.stopRecording}
+            onStopSpeaking={voice.stopSpeaking}
+          />
+        </div>
+
         <form
           onSubmit={(event) => {
             event.preventDefault();
             submit(input);
           }}
-          className="flex gap-2 border-t border-line p-3"
+          className="flex gap-2 px-3 pb-3"
         >
           <input
             value={input}

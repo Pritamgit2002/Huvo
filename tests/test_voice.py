@@ -1,0 +1,205 @@
+"""Voice endpoint tests. The speech models are mocked, so these need no key."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import litellm
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import store, voice
+from backend.config import get_settings
+from backend.main import app
+from backend.models import ConversationMode
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    store.reset()
+    yield
+    store.reset()
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+# --------------------------------------------------------------------------
+# Container format handling
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "content_type,expected",
+    [
+        ("audio/webm;codecs=opus", "webm"),  # Chrome and Firefox
+        ("audio/mp4", "mp4"),                # Safari
+        ("audio/ogg", "ogg"),
+        ("audio/wav", "wav"),
+        (None, "webm"),                      # sensible fallback
+        ("application/octet-stream", "webm"),
+    ],
+)
+def test_extension_is_derived_from_the_browser_mime_type(content_type, expected):
+    assert voice.extension_for(content_type) == expected
+
+
+# --------------------------------------------------------------------------
+# Transcription
+# --------------------------------------------------------------------------
+
+def test_transcribe_returns_text_and_detected_language(monkeypatch, client):
+    captured = {}
+
+    async def fake(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(text="  Mujhe 3 BHK chahiye  ", language="hindi", duration=2.5)
+
+    monkeypatch.setattr(litellm, "atranscription", fake)
+
+    response = client.post(
+        "/api/voice/transcribe",
+        files={"audio": ("clip.webm", b"fake-audio-bytes", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["text"] == "Mujhe 3 BHK chahiye"
+    assert body["language"] == "hindi"
+    assert body["duration_seconds"] == 2.5
+
+    # Language must NOT be pinned: code-mixed Hinglish transcribes badly when forced.
+    assert captured.get("language") is None
+    assert captured["file"][0].endswith(".webm")
+
+
+def test_empty_audio_is_rejected_cleanly(client):
+    response = client.post(
+        "/api/voice/transcribe", files={"audio": ("clip.webm", b"", "audio/webm")}
+    )
+    assert response.status_code == 503
+    assert "No audio" in response.json()["detail"]
+
+
+def test_oversized_audio_is_rejected_before_the_provider(monkeypatch, client):
+    monkeypatch.setattr(get_settings(), "max_audio_bytes", 10)
+
+    async def explode(**kwargs):
+        raise AssertionError("must not reach the provider")
+
+    monkeypatch.setattr(litellm, "atranscription", explode)
+
+    response = client.post(
+        "/api/voice/transcribe",
+        files={"audio": ("clip.webm", b"x" * 50, "audio/webm")},
+    )
+    assert response.status_code == 503
+    assert "too long" in response.json()["detail"]
+
+
+def test_provider_failure_becomes_503_not_500(monkeypatch, client):
+    async def explode(**kwargs):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(litellm, "atranscription", explode)
+
+    response = client.post(
+        "/api/voice/transcribe",
+        files={"audio": ("clip.webm", b"audio", "audio/webm")},
+    )
+    assert response.status_code == 503
+
+
+# --------------------------------------------------------------------------
+# Synthesis
+# --------------------------------------------------------------------------
+
+def test_speak_returns_mp3_audio(monkeypatch, client):
+    async def fake(**kwargs):
+        assert kwargs["response_format"] == "mp3"
+        return SimpleNamespace(content=b"ID3-fake-mp3")
+
+    monkeypatch.setattr(litellm, "aspeech", fake)
+
+    response = client.post("/api/voice/speak", json={"text": "Hello, this is Riya."})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/mpeg"
+    assert response.content == b"ID3-fake-mp3"
+
+
+def test_speak_retries_without_instructions_when_the_model_rejects_them(monkeypatch):
+    """Older speech models don't accept `instructions`; a swap must not break voice."""
+    attempts = []
+
+    async def fake(**kwargs):
+        attempts.append(kwargs)
+        if "instructions" in kwargs:
+            raise RuntimeError("unsupported parameter: instructions")
+        return SimpleNamespace(content=b"audio")
+
+    monkeypatch.setattr(litellm, "aspeech", fake)
+
+    assert asyncio.run(voice.synthesize("Namaste")) == b"audio"
+    assert len(attempts) == 2
+    assert "instructions" in attempts[0]
+    assert "instructions" not in attempts[1]
+
+
+def test_empty_text_is_rejected(client):
+    response = client.post("/api/voice/speak", json={"text": "   "})
+    assert response.status_code == 503
+
+
+def test_voice_can_be_disabled(monkeypatch, client):
+    monkeypatch.setattr(get_settings(), "voice_enabled", False)
+    response = client.post("/api/voice/speak", json={"text": "hello"})
+    assert response.status_code == 503
+    assert "disabled" in response.json()["detail"]
+
+
+# --------------------------------------------------------------------------
+# Voice mode changes the prompt, not the agent
+# --------------------------------------------------------------------------
+
+def test_voice_mode_adds_call_guidance_to_the_same_system_prompt():
+    from backend.agent import _runtime_context
+
+    session = store.create_session()
+    chat_context = _runtime_context(session)
+
+    session.mode = ConversationMode.VOICE
+    voice_context = _runtime_context(session)
+
+    assert "THIS IS A VOICE CALL" not in chat_context
+    assert "THIS IS A VOICE CALL" in voice_context
+    assert "one digit at a time" in voice_context
+    # The shared context survives in both.
+    for context in (chat_context, voice_context):
+        assert "Today is" in context
+
+
+def test_chat_endpoint_records_the_mode(monkeypatch, client):
+    from backend import llm
+
+    async def fake_stream(messages, tools=None):
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="ok"))])
+
+    monkeypatch.setattr(llm, "stream_chat", fake_stream)
+    monkeypatch.setattr(
+        llm,
+        "reassemble",
+        lambda chunks, messages: SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok", tool_calls=None))]
+        ),
+    )
+
+    with client.stream(
+        "POST", "/api/chat", json={"session_id": "v1", "message": "hi", "mode": "voice"}
+    ) as response:
+        list(response.iter_lines())
+
+    assert client.get("/api/session/v1").json()["mode"] == "voice"

@@ -27,6 +27,13 @@ class Configuration(str, Enum):
     THREE_BHK = "3BHK"
 
 
+class ConversationMode(str, Enum):
+    """Same agent and same prompt; only the delivery channel differs."""
+
+    CHAT = "chat"
+    VOICE = "voice"
+
+
 class BookingStatus(str, Enum):
     CONFIRMED = "confirmed"
     FAILED = "failed"
@@ -96,6 +103,12 @@ class SimpleToolResult(BaseModel):
     message: str
 
 
+class TranscriptionResult(BaseModel):
+    text: str
+    language: str | None = None
+    duration_seconds: float | None = None
+
+
 # --------------------------------------------------------------------------
 # Session state
 # --------------------------------------------------------------------------
@@ -162,6 +175,7 @@ class Session(BaseModel):
     messages: list[dict[str, Any]] = Field(default_factory=list)
     transcript: list[Turn] = Field(default_factory=list)
     state: LeadState = Field(default_factory=LeadState)
+    mode: ConversationMode = ConversationMode.CHAT
     ended: bool = False
 
 
@@ -172,12 +186,18 @@ class Session(BaseModel):
 class ChatRequest(BaseModel):
     session_id: str
     message: str
+    mode: ConversationMode = ConversationMode.CHAT
+
+
+class SpeakRequest(BaseModel):
+    text: str
 
 
 class SessionResponse(BaseModel):
     session_id: str
     state: LeadState
     transcript: list[Turn]
+    mode: ConversationMode
     ended: bool
 
 

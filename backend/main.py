@@ -9,14 +9,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import agent, analytics, store, stream
+from . import agent, analytics, store, stream, voice
 from .config import PROJECT_ROOT, get_settings
-from .models import AnalyticsReport, ChatRequest, SessionResponse
+from .models import (
+    AnalyticsReport,
+    ChatRequest,
+    SessionResponse,
+    SpeakRequest,
+    TranscriptionResult,
+)
 
 settings = get_settings()
 
@@ -42,6 +48,9 @@ async def health() -> dict[str, object]:
         "ok": True,
         "model": settings.llm_model,
         "force_booking_failure": settings.force_booking_failure,
+        "voice_enabled": settings.voice_enabled,
+        "stt_model": settings.stt_model,
+        "tts_model": settings.tts_model,
     }
 
 
@@ -59,6 +68,7 @@ async def read_session(session_id: str) -> SessionResponse:
         session_id=session.id,
         state=session.state,
         transcript=session.transcript,
+        mode=session.mode,
         ended=session.ended,
     )
 
@@ -68,9 +78,32 @@ async def chat(request: ChatRequest) -> StreamingResponse:
     """Stream one agent turn in the AI SDK UI message stream format."""
     session = store.get_or_create(request.session_id)
     return StreamingResponse(
-        agent.run_turn(session, request.message),
+        agent.run_turn(session, request.message, request.mode),
         media_type="text/event-stream",
         headers=stream.STREAM_HEADERS,
+    )
+
+
+@app.post("/api/voice/transcribe", response_model=TranscriptionResult)
+async def transcribe(audio: UploadFile = File(...)) -> TranscriptionResult:
+    """Speech to text for the customer's side of a voice conversation."""
+    try:
+        return await voice.transcribe(await audio.read(), audio.content_type)
+    except voice.VoiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/voice/speak")
+async def speak(request: SpeakRequest) -> Response:
+    """Text to speech for the agent's side. Returns MP3 audio."""
+    try:
+        audio = await voice.synthesize(request.text)
+    except voice.VoiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store"},
     )
 
 

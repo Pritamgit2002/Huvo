@@ -5,5 +5,6 @@ litellm==1.97.0
 pydantic==2.13.4
 pydantic-settings==2.15.0
 python-dotenv==1.2.3
+python-multipart==0.0.32   # multipart uploads for the voice endpoint
 PyYAML==6.0.3
 pytest==9.1.1

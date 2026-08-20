@@ -31,6 +31,20 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     groq_api_key: str | None = None
 
+    # Voice. Speech-to-text and text-to-speech also go through LiteLLM, so the
+    # provider swaps the same way the chat model does.
+    voice_enabled: bool = True
+    stt_model: str = "whisper-1"
+    tts_model: str = "gpt-4o-mini-tts"
+    tts_voice: str = "nova"
+    tts_instructions: str = (
+        "You are a warm, unhurried Indian pre-sales consultant on a phone call. "
+        "Speak naturally and conversationally, at a relaxed pace. "
+        "Pronounce Hindi and Hinglish words the way a native speaker from Delhi would."
+    )
+    # OpenAI's audio upload ceiling; reject earlier rather than at the provider.
+    max_audio_bytes: int = 25 * 1024 * 1024
+
     # Demo controls.
     force_booking_failure: bool = False
 

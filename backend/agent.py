@@ -14,7 +14,7 @@ from typing import Any, AsyncIterator
 
 from . import llm, store, stream, tools
 from .config import get_settings, load_prompt
-from .models import Session
+from .models import ConversationMode, Session
 from .voice_safe import VoiceSafeFilter
 
 OPT_OUT_REPLY = (
@@ -60,6 +60,20 @@ def _runtime_context(session: Session) -> str:
         "Do not ask again for anything already listed there.",
     ]
 
+    if session.mode is ConversationMode.VOICE:
+        lines += [
+            "",
+            "## THIS IS A VOICE CALL",
+            "",
+            "The customer is listening, not reading, and nothing you say appears on a screen. "
+            "Keep replies to two or three sentences and then stop - silence is how they know it "
+            "is their turn. Say every number as words. Read phone numbers and booking references "
+            "back one digit at a time. Script does not exist here, so match the language they are "
+            "speaking rather than any written form. Their words reach you through speech "
+            "recognition, so if something looks garbled, ask them once to repeat it instead of "
+            "guessing.",
+        ]
+
     if session.state.unknown_question_count >= 2:
         lines += [
             "",
@@ -99,9 +113,14 @@ def _normalise_tool_calls(raw: Any) -> list[dict[str, Any]]:
     return calls
 
 
-async def run_turn(session: Session, user_text: str) -> AsyncIterator[str]:
+async def run_turn(
+    session: Session,
+    user_text: str,
+    mode: ConversationMode = ConversationMode.CHAT,
+) -> AsyncIterator[str]:
     """Run one user turn, yielding encoded SSE frames."""
     settings = get_settings()
+    session.mode = mode
     message_id = f"msg_{uuid.uuid4().hex[:12]}"
 
     store.append_provider_message(session, {"role": "user", "content": user_text})

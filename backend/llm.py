@@ -20,7 +20,7 @@ litellm.suppress_debug_info = True
 litellm.drop_params = True  # silently drop params a given provider doesn't support
 
 
-def _export_provider_keys() -> None:
+def export_provider_keys() -> None:
     """LiteLLM reads provider credentials from the environment."""
     settings = get_settings()
     for env_name, value in (
@@ -38,7 +38,7 @@ async def stream_chat(
     tools: list[dict[str, Any]] | None = None,
 ) -> AsyncIterator[Any]:
     """Stream a chat completion. Yields raw LiteLLM chunks."""
-    _export_provider_keys()
+    export_provider_keys()
     settings = get_settings()
 
     kwargs: dict[str, Any] = {
@@ -63,7 +63,7 @@ async def complete_json(prompt: str, user_content: str) -> str:
     Used by the analytics pass. Kept separate from the conversational path so
     the agent never has to think about JSON mid-conversation.
     """
-    _export_provider_keys()
+    export_provider_keys()
     settings = get_settings()
 
     response = await litellm.acompletion(
