@@ -13,7 +13,19 @@ const PREFERRED_MIME_TYPES = [
 
 function pickMimeType(): string | undefined {
   if (typeof MediaRecorder === "undefined") return undefined;
+  // Safari has shipped versions where isTypeSupported is missing entirely, and
+  // versions where it under-reports. If we cannot probe, pass nothing and let
+  // the browser choose its native container (mp4 on Safari, webm on Chromium).
+  if (typeof MediaRecorder.isTypeSupported !== "function") return undefined;
   return PREFERRED_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+}
+
+function extensionFor(mimeType: string): string {
+  if (mimeType.includes("mp4") || mimeType.includes("m4a")) return "mp4";
+  if (mimeType.includes("ogg")) return "ogg";
+  if (mimeType.includes("wav")) return "wav";
+  if (mimeType.includes("mpeg")) return "mp3";
+  return "webm";
 }
 
 interface Options {
@@ -48,6 +60,7 @@ export function useVoice({ onTranscript }: Options) {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const peakRef = useRef(0);
+  const meterSamplesRef = useRef(0);
 
   useEffect(() => {
     setSupported(
@@ -68,16 +81,24 @@ export function useVoice({ onTranscript }: Options) {
   }, []);
 
   /** Watch the incoming signal so silence can be reported as silence. */
-  const startMetering = useCallback((stream: MediaStream) => {
+  const startMetering = useCallback(async (stream: MediaStream) => {
     try {
-      const context = new AudioContext();
+      const Ctor = window.AudioContext ?? (window as unknown as {
+        webkitAudioContext?: typeof AudioContext;
+      }).webkitAudioContext;
+      if (!Ctor) return;
+      const context = new Ctor();
       audioCtxRef.current = context;
+      // Safari starts an AudioContext suspended; without this the analyser
+      // reports pure silence even while the microphone is working fine.
+      if (context.state === "suspended") await context.resume();
       const analyser = context.createAnalyser();
       analyser.fftSize = 1024;
       context.createMediaStreamSource(stream).connect(analyser);
 
       const samples = new Uint8Array(analyser.fftSize);
       peakRef.current = 0;
+      meterSamplesRef.current = 0;
 
       meterTimerRef.current = setInterval(() => {
         analyser.getByteTimeDomainData(samples);
@@ -88,11 +109,12 @@ export function useVoice({ onTranscript }: Options) {
         }
         const rms = Math.sqrt(sum / samples.length);
         peakRef.current = Math.max(peakRef.current, rms);
+        meterSamplesRef.current += 1;
         setLevel(Math.min(1, rms * 6));
       }, 100);
     } catch {
       // Metering is a diagnostic aid; recording still works without it.
-      peakRef.current = 1;
+      meterSamplesRef.current = 0;
     }
   }, []);
 
@@ -194,7 +216,21 @@ export function useVoice({ onTranscript }: Options) {
         audio: { echoCancellation: true, noiseSuppression: true },
       });
       streamRef.current = stream;
-      startMetering(stream);
+
+      // An OS-level block shows up here: permission granted, track delivered,
+      // but muted at source.
+      const track = stream.getAudioTracks()[0];
+      if (track && track.muted) {
+        releaseMicrophone();
+        setError(
+          "The system is muting the microphone for this browser. On macOS open " +
+            "System Settings, Privacy & Security, Microphone, enable this browser, " +
+            "then quit and reopen it completely.",
+        );
+        return;
+      }
+
+      void startMetering(stream);
 
       const mimeType = pickMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -220,7 +256,7 @@ export function useVoice({ onTranscript }: Options) {
         // happens when the browser has permission but the OS has not granted
         // the browser microphone access. Transcribing it produces confident
         // nonsense, so stop here instead.
-        if (peakRef.current < 0.005) {
+        if (meterSamplesRef.current > 3 && peakRef.current < 0.005) {
           setError(
             "The microphone was open but captured no sound. On macOS check " +
               "System Settings, Privacy & Security, Microphone, and make sure " +
@@ -232,7 +268,7 @@ export function useVoice({ onTranscript }: Options) {
         setTranscribing(true);
         try {
           const form = new FormData();
-          form.append("audio", blob, `speech.${type.includes("mp4") ? "mp4" : "webm"}`);
+          form.append("audio", blob, `speech.${extensionFor(type)}`);
           const response = await fetch(`${API_BASE}/api/voice/transcribe`, {
             method: "POST",
             body: form,
@@ -251,7 +287,9 @@ export function useVoice({ onTranscript }: Options) {
         }
       };
 
-      recorder.start();
+      // A timeslice makes Safari deliver chunks as it goes. Without one it can
+      // finish with no data at all.
+      recorder.start(1000);
       recorderRef.current = recorder;
       setRecording(true);
     } catch {

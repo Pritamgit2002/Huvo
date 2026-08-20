@@ -106,7 +106,19 @@ export function VoiceControls({
         </button>
       ) : null}
 
-      {error ? <span className="text-[11px] text-danger">{error}</span> : null}
+      {error ? (
+        <span className="text-[11px] text-danger">
+          {error}{" "}
+          <a
+            href="/mic-test.html"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2"
+          >
+            Run microphone diagnostics
+          </a>
+        </span>
+      ) : null}
     </div>
   );
 }

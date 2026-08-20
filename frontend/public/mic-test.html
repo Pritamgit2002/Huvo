@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Microphone diagnostics — Northstar Homes agent</title>
+    <style>
+      :root { color-scheme: light; }
+      body {
+        font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        margin: 0; padding: 24px; background: #f6f7f9; color: #14181f;
+      }
+      main { max-width: 720px; margin: 0 auto; }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      p.sub { color: #667085; margin: 0 0 20px; }
+      section {
+        background: #fff; border: 1px solid #e4e7ec; border-radius: 12px;
+        padding: 16px; margin-bottom: 12px;
+      }
+      h2 { font-size: 13px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .04em; color: #667085; }
+      .row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid #f0f1f4; }
+      .row:last-child { border-bottom: 0; }
+      .k { color: #667085; }
+      .v { font-family: ui-monospace, Menlo, monospace; font-size: 12px; text-align: right; word-break: break-all; }
+      .ok { color: #0f7b6c; } .bad { color: #b42318; } .warn { color: #b54708; }
+      button {
+        font: inherit; font-weight: 600; border: 0; border-radius: 8px;
+        background: #123a5e; color: #fff; padding: 9px 16px; cursor: pointer;
+      }
+      button:disabled { opacity: .45; cursor: not-allowed; }
+      .meter { height: 10px; background: #e4e7ec; border-radius: 999px; overflow: hidden; margin: 12px 0 4px; }
+      .meter > i { display: block; height: 100%; width: 0; background: #b42318; transition: width .1s; }
+      pre { background: #f6f7f9; padding: 12px; border-radius: 8px; font-size: 12px; overflow-x: auto; margin: 8px 0 0; }
+      .verdict { padding: 12px; border-radius: 8px; margin-top: 12px; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Microphone diagnostics</h1>
+      <p class="sub">
+        Open this in the browser you actually use for the app. It reports what the
+        browser really does, rather than what its settings claim.
+      </p>
+
+      <section>
+        <h2>Environment</h2>
+        <div id="env"></div>
+      </section>
+
+      <section>
+        <h2>Live capture test</h2>
+        <p style="margin:0 0 12px;color:#667085">
+          Press record, then say “I want a three BHK site visit on Saturday” at a
+          normal speaking volume. It stops on its own after five seconds.
+        </p>
+        <button id="go">Record 5 seconds</button>
+        <div class="meter"><i id="bar"></i></div>
+        <div id="level" class="v" style="text-align:left;color:#667085">input level: idle</div>
+        <div id="result"></div>
+      </section>
+
+      <section>
+        <h2>Raw report</h2>
+        <p style="margin:0 0 8px;color:#667085">Copy this and paste it back if you need help.</p>
+        <pre id="raw">run the test above</pre>
+      </section>
+    </main>
+
+    <script>
+      const API = "http://localhost:8000";
+      const report = {};
+      const $ = (id) => document.getElementById(id);
+
+      function row(label, value, tone) {
+        const cls = tone ? ` ${tone}` : "";
+        return `<div class="row"><span class="k">${label}</span><span class="v${cls}">${value}</span></div>`;
+      }
+
+      const MIME_CANDIDATES = [
+        "audio/webm;codecs=opus", "audio/webm", "audio/mp4",
+        "audio/ogg;codecs=opus", "audio/wav",
+      ];
+
+      async function describeEnvironment() {
+        report.userAgent = navigator.userAgent;
+        report.secureContext = window.isSecureContext;
+        report.hasGetUserMedia = !!navigator.mediaDevices?.getUserMedia;
+        report.hasMediaRecorder = typeof MediaRecorder !== "undefined";
+        report.hasIsTypeSupported =
+          report.hasMediaRecorder && typeof MediaRecorder.isTypeSupported === "function";
+        report.supportedMimeTypes = report.hasIsTypeSupported
+          ? MIME_CANDIDATES.filter((t) => MediaRecorder.isTypeSupported(t))
+          : ["(cannot probe — browser will pick its own)"];
+
+        try {
+          const status = await navigator.permissions.query({ name: "microphone" });
+          report.permission = status.state;
+        } catch (e) {
+          report.permission = "unavailable (" + e.name + ")";
+        }
+
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const mics = devices.filter((d) => d.kind === "audioinput");
+          report.microphoneCount = mics.length;
+          report.microphoneLabels = mics.map((d) => d.label || "(hidden until granted)");
+        } catch (e) {
+          report.microphoneCount = "error: " + e.message;
+        }
+
+        $("env").innerHTML = [
+          row("Secure context", report.secureContext, report.secureContext ? "ok" : "bad"),
+          row("getUserMedia", report.hasGetUserMedia, report.hasGetUserMedia ? "ok" : "bad"),
+          row("MediaRecorder", report.hasMediaRecorder, report.hasMediaRecorder ? "ok" : "bad"),
+          row("Permission", report.permission, report.permission === "granted" ? "ok" : report.permission === "denied" ? "bad" : "warn"),
+          row("Microphones", report.microphoneCount, report.microphoneCount ? "ok" : "bad"),
+          row("Recordable formats", report.supportedMimeTypes.join("<br>") || "none", "ok"),
+        ].join("");
+        $("raw").textContent = JSON.stringify(report, null, 2);
+      }
+
+      function verdict(text, tone) {
+        const colours = {
+          ok: "background:#e7f5f2;color:#0f7b6c",
+          bad: "background:#fdeceb;color:#b42318",
+          warn: "background:#fef6e7;color:#b54708",
+        };
+        return `<div class="verdict" style="${colours[tone]}">${text}</div>`;
+      }
+
+      $("go").onclick = async () => {
+        $("go").disabled = true;
+        $("result").innerHTML = "";
+        let stream;
+
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (e) {
+          report.getUserMediaError = e.name + ": " + e.message;
+          $("result").innerHTML = verdict(
+            "The browser refused the microphone: " + e.name +
+            ". Allow it for this site, then reload.", "bad");
+          $("raw").textContent = JSON.stringify(report, null, 2);
+          $("go").disabled = false;
+          return;
+        }
+
+        const track = stream.getAudioTracks()[0];
+        report.track = {
+          label: track.label,
+          muted: track.muted,
+          enabled: track.enabled,
+          readyState: track.readyState,
+          settings: track.getSettings ? track.getSettings() : "n/a",
+        };
+
+        // Level metering
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        const ctx = new Ctor();
+        if (ctx.state === "suspended") await ctx.resume();
+        report.audioContextState = ctx.state;
+
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Uint8Array(analyser.fftSize);
+        let peak = 0, samples = 0;
+
+        const timer = setInterval(() => {
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (const s of buf) { const c = (s - 128) / 128; sum += c * c; }
+          const rms = Math.sqrt(sum / buf.length);
+          peak = Math.max(peak, rms); samples++;
+          const pct = Math.min(100, Math.round(rms * 600));
+          $("bar").style.width = pct + "%";
+          $("bar").style.background = rms > 0.01 ? "#0f7b6c" : "#b42318";
+          $("level").textContent =
+            "input level: " + rms.toFixed(4) + "   peak: " + peak.toFixed(4);
+        }, 100);
+
+        // Recording
+        const mime = report.hasIsTypeSupported
+          ? MIME_CANDIDATES.find((t) => MediaRecorder.isTypeSupported(t))
+          : undefined;
+        const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+        const chunks = [];
+        recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+
+        recorder.onstop = async () => {
+          clearInterval(timer);
+          stream.getTracks().forEach((t) => t.stop());
+          ctx.close();
+
+          const type = recorder.mimeType || mime || "audio/webm";
+          const blob = new Blob(chunks, { type });
+          report.recording = {
+            mimeType: type, chunks: chunks.length,
+            bytes: blob.size, peakLevel: Number(peak.toFixed(4)), meterSamples: samples,
+          };
+
+          let html = "";
+          html += row("Device", report.track.label || "(unnamed)");
+          html += row("Track muted at source", String(track.muted), track.muted ? "bad" : "ok");
+          html += row("AudioContext", report.audioContextState,
+                      report.audioContextState === "running" ? "ok" : "bad");
+          html += row("Recorded format", type);
+          html += row("Recorded bytes", blob.size, blob.size > 2000 ? "ok" : "bad");
+          html += row("Peak input level", peak.toFixed(4), peak > 0.01 ? "ok" : "bad");
+
+          if (peak < 0.005) {
+            html += verdict(
+              "The microphone was open but captured silence. This is an operating-system " +
+              "block, not a browser one. On macOS: System Settings → Privacy & Security → " +
+              "Microphone → enable this browser, then QUIT the browser completely and reopen it.",
+              "bad");
+          } else if (blob.size < 2000) {
+            html += verdict("Sound was detected but almost no audio was recorded. " +
+              "This browser's MediaRecorder is the problem — try Chrome.", "bad");
+          } else {
+            html += verdict("Microphone is working. Sending to the server to transcribe…", "ok");
+          }
+          $("result").innerHTML = html;
+          $("raw").textContent = JSON.stringify(report, null, 2);
+
+          if (peak >= 0.005 && blob.size >= 2000) {
+            try {
+              const ext = type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : "webm";
+              const form = new FormData();
+              form.append("audio", blob, "speech." + ext);
+              const res = await fetch(API + "/api/voice/transcribe", { method: "POST", body: form });
+              const body = await res.json();
+              report.transcription = body;
+              $("result").innerHTML += verdict(
+                res.ok
+                  ? (body.text ? "Heard: “" + body.text + "”" : "Server received the audio but heard nothing usable.")
+                  : "Server error: " + (body.detail || res.status),
+                res.ok && body.text ? "ok" : "warn");
+            } catch (e) {
+              report.transcription = "error: " + e.message;
+              $("result").innerHTML += verdict(
+                "Could not reach the backend at " + API +
+                ". Is uvicorn running on port 8000?", "bad");
+            }
+            $("raw").textContent = JSON.stringify(report, null, 2);
+          }
+          $("go").disabled = false;
+        };
+
+        recorder.start(1000);
+        setTimeout(() => recorder.state !== "inactive" && recorder.stop(), 5000);
+      };
+
+      describeEnvironment();
+    </script>
+  </body>
+</html>

@@ -205,6 +205,15 @@ vocabulary. The most common cause on macOS is the browser holding permission whi
 granted the browser microphone access, in which case `getUserMedia` succeeds and hands back a track
 of pure zeros.
 
+**If the microphone misbehaves**, open <http://localhost:3000/mic-test.html>. It reports what the
+browser actually does — permission state, recordable containers, whether the track is muted at
+source, live input level, recorded byte count — and then transcribes a five-second sample. The app
+links to it from any voice error.
+
+Note that macOS microphone permission is **per application**. Granting it to Chrome does nothing for
+Safari or Arc; each needs its own grant, and the browser must be fully quit and reopened afterwards.
+Safari records `audio/mp4` rather than webm, which the upload handles.
+
 **Degradation.** If the server cannot produce audio — no key, no credits, or a model your account
 cannot reach — the browser's own `speechSynthesis` takes over rather than voice silently breaking.
 The microphone is released as soon as recording stops, and on unmount.
