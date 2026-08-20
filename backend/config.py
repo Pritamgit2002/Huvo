@@ -16,9 +16,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Any LiteLLM-supported model string works here: gpt-4o, claude-sonnet-4-5,
-    # gemini/gemini-2.5-flash, groq/llama-3.3-70b-versatile, ollama/llama3 ...
-    llm_model: str = "gpt-4o"
+    # Any LiteLLM-supported model string works here: gpt-5.4-mini, gpt-4o,
+    # claude-sonnet-4-5, gemini/gemini-2.5-flash, ollama/llama3 ...
+    # gpt-5.4-mini is the default because it is what TEST_RESULTS.md was
+    # generated against: fast enough for voice, and reliable at tool calling.
+    llm_model: str = "gpt-5.4-mini"
     llm_temperature: float = 0.6
     llm_max_tokens: int = 400
 

@@ -97,6 +97,7 @@ Every model call goes through [LiteLLM](https://docs.litellm.ai), so the provide
 config. No code changes:
 
 ```bash
+LLM_MODEL=gpt-5.4-mini                    # OPENAI_API_KEY  (the tested default)
 LLM_MODEL=gpt-4o                          # OPENAI_API_KEY
 LLM_MODEL=claude-sonnet-4-5               # ANTHROPIC_API_KEY
 LLM_MODEL=gemini/gemini-2.5-flash         # GEMINI_API_KEY
