@@ -1,0 +1,9 @@
+# Pinned to the versions this project was developed and tested against.
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+litellm==1.97.0
+pydantic==2.13.4
+pydantic-settings==2.15.0
+python-dotenv==1.2.3
+PyYAML==6.0.3
+pytest==9.1.1
