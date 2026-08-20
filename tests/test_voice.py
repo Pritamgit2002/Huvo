@@ -275,3 +275,38 @@ def test_prompt_echo_from_silence_is_discarded(monkeypatch, client):
 )
 def test_echo_detection_leaves_real_speech_alone(text, discarded):
     assert voice._is_prompt_echo(text) is discarded
+
+
+def test_unreadable_container_retries_with_a_more_permissive_model(monkeypatch):
+    """Chromium webm and Safari fragmented mp4 are refused by some models."""
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs["model"])
+        if kwargs["model"] != "whisper-1":
+            raise RuntimeError("OpenAIException - Audio file might be corrupted or unsupported")
+        return SimpleNamespace(text="I want a three BHK")
+
+    monkeypatch.setattr(litellm, "atranscription", fake)
+    monkeypatch.setattr(get_settings(), "stt_model", "gpt-4o-transcribe")
+
+    result = asyncio.run(voice.transcribe(b"webm-bytes", "audio/webm"))
+
+    assert result.text == "I want a three BHK"
+    assert calls == ["gpt-4o-transcribe", "whisper-1"]
+
+
+def test_when_both_models_fail_the_error_says_what_was_received(monkeypatch):
+    async def fake(**kwargs):
+        raise RuntimeError("OpenAIException - Audio file might be corrupted or unsupported")
+
+    monkeypatch.setattr(litellm, "atranscription", fake)
+    monkeypatch.setattr(get_settings(), "stt_model", "gpt-4o-transcribe")
+
+    with pytest.raises(voice.VoiceError) as exc:
+        asyncio.run(voice.transcribe(b"1234567890", "audio/webm"))
+
+    message = str(exc.value)
+    assert "10 bytes" in message          # size, to spot an empty upload
+    assert "audio/webm" in message        # what the browser claimed
+    assert "whisper-1" in message         # proof the fallback was tried

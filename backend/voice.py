@@ -32,6 +32,10 @@ _EXTENSION_BY_MIME = {
 }
 
 
+# More permissive about container quirks than the newer models, so it is worth
+# one retry when a browser recording is rejected outright.
+_FALLBACK_STT_MODEL = "whisper-1"
+
 DOMAIN_HINT = (
     "Northstar Homes, Northstar One, Sector 79 Gurugram, 2 BHK, 3 BHK, "
     "crore, lakh, site visit, booking, possession, RERA."
@@ -99,18 +103,42 @@ async def transcribe(audio: bytes, content_type: str | None) -> TranscriptionRes
         "response_format": "verbose_json",
     }
 
+    received = f"{len(audio)} bytes, {content_type or 'unknown type'}, sent as {filename}"
+
     try:
         response = await litellm.atranscription(**kwargs)
     except Exception as exc:  # noqa: BLE001
+        message = str(exc)
+
         # Some transcription models reject verbose_json. Losing the detected
         # language is far better than losing transcription entirely.
-        if "verbose_json" not in str(exc):
-            raise VoiceError(f"Could not transcribe the audio: {exc}") from exc
-        kwargs.pop("response_format")
-        try:
-            response = await litellm.atranscription(**kwargs)
-        except Exception as retry_exc:  # noqa: BLE001
-            raise VoiceError(f"Could not transcribe the audio: {retry_exc}") from retry_exc
+        if "verbose_json" in message:
+            kwargs.pop("response_format")
+            try:
+                response = await litellm.atranscription(**kwargs)
+            except Exception as retry_exc:  # noqa: BLE001
+                raise VoiceError(
+                    f"Could not transcribe the audio ({received}): {retry_exc}"
+                ) from retry_exc
+
+        # Browsers produce containers that some models refuse - Chromium webm
+        # carries no duration header, Safari emits fragmented mp4. whisper-1 is
+        # more forgiving, so it is worth one attempt before giving up.
+        elif (
+            "corrupted" in message or "unsupported" in message or "Invalid file format" in message
+        ) and settings.stt_model != _FALLBACK_STT_MODEL:
+            kwargs["model"] = _FALLBACK_STT_MODEL
+            kwargs.pop("response_format", None)
+            try:
+                response = await litellm.atranscription(**kwargs)
+            except Exception as retry_exc:  # noqa: BLE001
+                raise VoiceError(
+                    f"That audio could not be read ({received}). "
+                    f"Tried {settings.stt_model} and {_FALLBACK_STT_MODEL}: {retry_exc}"
+                ) from retry_exc
+
+        else:
+            raise VoiceError(f"Could not transcribe the audio ({received}): {exc}") from exc
 
     text = (getattr(response, "text", "") or "").strip()
     if _is_prompt_echo(text):

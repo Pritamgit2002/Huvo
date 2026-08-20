@@ -251,6 +251,15 @@ and Hinglish mid-sentence; forcing a language makes code-mixed speech transcribe
 detects it, and the detected language is kept. A short domain hint (project name, "crore", "lakh",
 "site visit") is passed to improve accuracy on the vocabulary this conversation actually uses.
 
+**Recordings are re-encoded to WAV in the browser before upload.** MediaRecorder output is a live
+stream rather than a finished file — Chromium's webm carries no duration in its header and Safari
+emits fragmented mp4 — and speech models reject those often enough to matter ("Audio file might be
+corrupted or unsupported"). The browser is the one piece of software guaranteed to decode its own
+recording, so the audio is decoded locally and sent as plain 16 kHz mono WAV. That removes the
+container question entirely, and happens to be both the format speech models prefer and much smaller
+on the wire. If local decoding fails the original is sent unchanged, and the server retries once with
+`whisper-1`, which is more forgiving about container quirks.
+
 **Silence is treated as silence.** This one is worth knowing about: transcription models fill silence
 by continuing whatever prompt they were given, so a microphone that is permitted but not actually
 capturing comes back as the domain hint itself — confident nonsense rather than an error. Two guards

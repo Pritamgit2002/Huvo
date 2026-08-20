@@ -126,6 +126,42 @@
         $("raw").textContent = JSON.stringify(report, null, 2);
       }
 
+      // Same conversion the app performs: hand the API a plain seekable WAV
+      // rather than a live MediaRecorder stream.
+      async function toWav(blob) {
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        const ctx = new Ctor();
+        let decoded;
+        try { decoded = await ctx.decodeAudioData(await blob.arrayBuffer()); }
+        finally { ctx.close(); }
+
+        let rendered = decoded;
+        try {
+          const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+          const src = off.createBufferSource();
+          src.buffer = decoded; src.connect(off.destination); src.start();
+          rendered = await off.startRendering();
+        } catch (e) { rendered = decoded; }
+
+        const frames = rendered.length, rate = rendered.sampleRate;
+        const chans = [];
+        for (let c = 0; c < rendered.numberOfChannels; c++) chans.push(rendered.getChannelData(c));
+        const buf = new ArrayBuffer(44 + frames * 2), view = new DataView(buf);
+        const txt = (o, t) => { for (let i = 0; i < t.length; i++) view.setUint8(o + i, t.charCodeAt(i)); };
+        txt(0, "RIFF"); view.setUint32(4, 36 + frames * 2, true); txt(8, "WAVE"); txt(12, "fmt ");
+        view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+        view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+        view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+        txt(36, "data"); view.setUint32(40, frames * 2, true);
+        let off2 = 44;
+        for (let i = 0; i < frames; i++) {
+          let sum = 0; for (const ch of chans) sum += ch[i];
+          const v = Math.max(-1, Math.min(1, sum / chans.length));
+          view.setInt16(off2, v < 0 ? v * 0x8000 : v * 0x7fff, true); off2 += 2;
+        }
+        return new Blob([buf], { type: "audio/wav" });
+      }
+
       function verdict(text, tone) {
         const colours = {
           ok: "background:#e7f5f2;color:#0f7b6c",
@@ -232,9 +268,17 @@
 
           if (peak >= 0.005 && blob.size >= 2000) {
             try {
-              const ext = type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : "webm";
+              let upload = blob, name = "speech." +
+                (type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : "webm");
+              try {
+                upload = await toWav(blob);
+                name = "speech.wav";
+                report.converted = { to: "audio/wav", bytes: upload.size };
+              } catch (e) {
+                report.converted = "failed: " + e.message + " (sending original)";
+              }
               const form = new FormData();
-              form.append("audio", blob, "speech." + ext);
+              form.append("audio", upload, name);
               const res = await fetch(API + "/api/voice/transcribe", { method: "POST", body: form });
               const body = await res.json();
               report.transcription = body;
