@@ -1,0 +1,34 @@
+# Render blueprint for the FastAPI backend.
+# The frontend is deployed separately to Vercel from frontend/ in this same repo.
+services:
+  - type: web
+    name: northstar-agent-api
+    runtime: python
+    plan: free
+    # Repo root is the build context, so requirements live under backend/.
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+      - key: OPENAI_API_KEY
+        sync: false          # set this in the Render dashboard, never in git
+      - key: LLM_MODEL
+        value: gpt-5.4-mini
+      - key: STT_MODEL
+        value: gpt-4o-transcribe
+      - key: TTS_MODEL
+        value: gpt-4o-mini-tts
+      - key: TTS_VOICE
+        value: nova
+      - key: VOICE_ENABLED
+        value: "true"
+      - key: FORCE_BOOKING_FAILURE
+        value: "false"
+      # Replace with your Vercel production domain.
+      - key: ALLOWED_ORIGINS
+        value: https://northstar-agent.vercel.app
+      # Lets Vercel preview deployments through too.
+      - key: ALLOWED_ORIGIN_REGEX
+        value: https://.*\.vercel\.app

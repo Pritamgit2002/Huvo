@@ -42,6 +42,55 @@ running.
 
 ---
 
+## Deploying
+
+One repository, two services. The frontend is a static export, so it can go on any static host; the
+backend is the only thing that runs code.
+
+### Backend on Render
+
+`render.yaml` in the repo root is a ready blueprint — point Render at the repo and it picks it up.
+Manually, the settings are:
+
+| Setting | Value |
+|---|---|
+| Root directory | *(leave empty — repo root)* |
+| Build command | `pip install -r backend/requirements.txt` |
+| Start command | `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
+| Health check | `/api/health` |
+
+Set `OPENAI_API_KEY` in the Render dashboard, never in the repo. Set `ALLOWED_ORIGINS` to your
+frontend URL, and `ALLOWED_ORIGIN_REGEX` to `https://.*\.vercel\.app` if you want preview
+deployments to work too.
+
+Note that `$PORT` must be honoured — Render assigns the port and a hardcoded 8000 will fail health
+checks.
+
+### Frontend on Vercel
+
+| Setting | Value |
+|---|---|
+| Root directory | `frontend` |
+| Framework preset | Next.js |
+| Environment variable | `NEXT_PUBLIC_API_URL=https://your-api.onrender.com` |
+
+`NEXT_PUBLIC_API_URL` is read at **build** time, not run time, so changing it needs a redeploy.
+
+### Things that bite
+
+- **Free Render instances sleep** after about fifteen minutes idle, and the next request takes
+  roughly a minute to wake them. Open the app and send one message a few minutes before any demo.
+- **In-memory sessions do not survive a restart or a second instance.** Fine for a single free
+  instance; move `backend/store.py` to Redis before scaling.
+- **Voice needs https on both ends.** Vercel and Render both provide it. A browser will block audio
+  fetched over http from an https page.
+- **CORS covers the browser only.** `curl` will work even when the browser is blocked, so trust the
+  browser console over a successful curl.
+- Diagnostics work against a deployed backend too:
+  `https://your-app.vercel.app/mic-test.html?api=https://your-api.onrender.com`
+
+---
+
 ## Using any model
 
 Every model call goes through [LiteLLM](https://docs.litellm.ai), so the provider is one line of

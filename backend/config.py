@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     max_agent_steps: int = 4
 
     allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    # Vercel gives every deployment its own hostname, so preview builds cannot be
+    # listed one by one. Set this to something like
+    # https://.*\.vercel\.app to let them all through.
+    allowed_origin_regex: str | None = None
 
     @property
     def origins(self) -> list[str]:

@@ -35,7 +35,10 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.origins,
-    allow_credentials=True,
+    allow_origin_regex=settings.allowed_origin_regex,
+    # No cookies or auth headers are ever sent, so credentials stay off. This
+    # also keeps a wildcard origin legal, which it would not be otherwise.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["x-vercel-ai-ui-message-stream"],
