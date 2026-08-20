@@ -55,7 +55,9 @@ LLM_MODEL=groq/llama-3.3-70b-versatile    # GROQ_API_KEY
 LLM_MODEL=ollama/llama3                   # no key, runs locally
 ```
 
-Tool schemas are emitted with `$ref`s flattened so that stricter providers accept them too.
+Tool schemas are emitted with `$ref`s flattened so that stricter providers accept them too, and a
+parameter a model rejects is dropped and the call retried — the GPT-5 line refuses `temperature`
+outright, which would otherwise make a model swap fail on the very first call.
 
 ---
 
@@ -185,6 +187,10 @@ the server appends a short block to the runtime context telling the agent it is 
 not reader, two or three sentences, digits read one at a time, match the spoken language rather than
 any script. The prompt file itself is identical. That separation is the point.
 
+**Model choice matters more than expected here.** `whisper-1` transcribes Indian-accented Hinglish
+badly — "Bhai mujhe teen BHK chahiye" came back as "भयमज, 3 BHK, 6 HEI" — so the default is
+`gpt-4o-transcribe`, which handles the same audio cleanly and is about twice as fast.
+
 **Language is deliberately not pinned for transcription.** Customers switch between English, Hindi
 and Hinglish mid-sentence; forcing a language makes code-mixed speech transcribe badly. Whisper
 detects it, and the detected language is kept. A short domain hint (project name, "crore", "lakh",
@@ -284,7 +290,10 @@ a possession date, did it stack two questions.
   the agent's own turn beyond stopping playback, and no streaming STT — the recording is sent once
   you stop speaking.
 - Speech recognition needs a secure context, so voice works on `localhost` or over https, not over
-  plain http on a LAN address.
+  plain http on a LAN address. Embedded preview panes often block microphone access outright; open
+  the app in Chrome directly for voice.
+- `gpt-4o-transcribe` does not return a detected language, so `conversation.language_used` in
+  analytics is inferred from the transcript text rather than from the speech model.
 - The Markdown stripper is intentionally blunt; it removes a line-leading `#` even in the rare case
   where it was meant literally.
 - The filler gate only strips a *leading* filler sentence. A compliment in the middle of a reply

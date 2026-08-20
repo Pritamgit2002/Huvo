@@ -9,6 +9,7 @@ provider is a one-line change in .env; no code changes.
 from __future__ import annotations
 
 import os
+import re
 from typing import Any, AsyncIterator
 
 import litellm
@@ -18,6 +19,32 @@ from .config import get_settings
 # LiteLLM is chatty on import and retries noisily by default.
 litellm.suppress_debug_info = True
 litellm.drop_params = True  # silently drop params a given provider doesn't support
+
+# LiteLLM's drop_params only knows about restrictions it has been taught. Newer
+# models arrive with their own - the GPT-5 line rejects `temperature` outright -
+# so an unsupported parameter is also recovered from at runtime, by reading the
+# name out of the error and retrying without it. Without this, swapping to a
+# newer model fails on the first call.
+_UNSUPPORTED_PARAM = re.compile(r"[Uu]nsupported parameter: '([^']+)'")
+
+
+def _unsupported_param(error: str) -> str | None:
+    match = _UNSUPPORTED_PARAM.search(error)
+    return match.group(1) if match else None
+
+
+async def _complete_with_retry(**kwargs: Any) -> Any:
+    """Call the model, dropping any parameter it rejects and trying again."""
+    attempted: set[str] = set()
+    while True:
+        try:
+            return await litellm.acompletion(**kwargs)
+        except Exception as exc:  # noqa: BLE001
+            param = _unsupported_param(str(exc))
+            if param is None or param in attempted or param not in kwargs:
+                raise
+            attempted.add(param)
+            kwargs.pop(param)
 
 
 def export_provider_keys() -> None:
@@ -52,7 +79,7 @@ async def stream_chat(
         kwargs["tools"] = tools
         kwargs["tool_choice"] = "auto"
 
-    response = await litellm.acompletion(**kwargs)
+    response = await _complete_with_retry(**kwargs)
     async for chunk in response:
         yield chunk
 
@@ -66,7 +93,7 @@ async def complete_json(prompt: str, user_content: str) -> str:
     export_provider_keys()
     settings = get_settings()
 
-    response = await litellm.acompletion(
+    response = await _complete_with_retry(
         model=settings.analytics_model_name,
         messages=[
             {"role": "system", "content": prompt},

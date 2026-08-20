@@ -32,6 +32,12 @@ _EXTENSION_BY_MIME = {
 }
 
 
+DOMAIN_HINT = (
+    "Northstar Homes, Northstar One, Sector 79 Gurugram, 2 BHK, 3 BHK, "
+    "crore, lakh, site visit, booking, possession, RERA."
+)
+
+
 class VoiceError(RuntimeError):
     """Raised when speech synthesis or transcription is unavailable."""
 
@@ -62,19 +68,28 @@ async def transcribe(audio: bytes, content_type: str | None) -> TranscriptionRes
     export_provider_keys()
 
     filename = f"speech.{extension_for(content_type)}"
+    kwargs: dict = {
+        "model": settings.stt_model,
+        "file": (filename, audio, content_type or "audio/webm"),
+        # Nudges the model towards this conversation's vocabulary. It measurably
+        # improves Hinglish: without it, "teen BHK" comes back as "आई एमाज तीन".
+        "prompt": DOMAIN_HINT,
+        # Carries the detected language back with the text.
+        "response_format": "verbose_json",
+    }
+
     try:
-        response = await litellm.atranscription(
-            model=settings.stt_model,
-            file=(filename, audio, content_type or "audio/webm"),
-            response_format="verbose_json",
-            # Nudges the model towards the vocabulary this conversation uses.
-            prompt=(
-                "Northstar Homes, Northstar One, Sector 79 Gurugram, 2 BHK, 3 BHK, "
-                "crore, lakh, site visit, booking, possession, RERA."
-            ),
-        )
-    except Exception as exc:  # noqa: BLE001 - turned into a clean HTTP error upstream
-        raise VoiceError(f"Could not transcribe the audio: {exc}") from exc
+        response = await litellm.atranscription(**kwargs)
+    except Exception as exc:  # noqa: BLE001
+        # Some transcription models reject verbose_json. Losing the detected
+        # language is far better than losing transcription entirely.
+        if "verbose_json" not in str(exc):
+            raise VoiceError(f"Could not transcribe the audio: {exc}") from exc
+        kwargs.pop("response_format")
+        try:
+            response = await litellm.atranscription(**kwargs)
+        except Exception as retry_exc:  # noqa: BLE001
+            raise VoiceError(f"Could not transcribe the audio: {retry_exc}") from retry_exc
 
     text = (getattr(response, "text", "") or "").strip()
     language = getattr(response, "language", None)

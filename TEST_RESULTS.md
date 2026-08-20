@@ -1,6 +1,6 @@
 # Test Results
 
-Generated 20 August 2026, 21:44 · model `gpt-4o` · **9/9 scenarios passed**
+Generated 20 August 2026, 21:56 · model `gpt-5.4-mini` · **9/9 scenarios passed**
 
 Each scenario runs a real conversation against the real FastAPI app. Because a language model is involved, assertions describe required behaviour rather than exact wording — the agent may phrase a correct answer differently on each run.
 
@@ -11,15 +11,15 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | Hi, I saw your ad for Northstar One. What's it about? | Hi, this is Riya from Northstar Homes. Thanks for reaching out about Northstar One in Sector 79, Gurugram. We offer two configurations: two BHK starting at one crore thirty five lakh and three BHK starting at one crore seventy five lakh. Are you interested in the two BHK or the three BHK? |
-| 2 | 3 BHK. It's for my family to live in. | The three BHK sounds like a good fit for a family. May I know what budget range you're considering for this purchase? |
-| 3 | Budget is around 1.8 crore, looking to buy in the next couple of months. | Your budget and timeline align well with our offerings. Are you currently based in Gurugram, or is there a specific reason why Sector 79 caught your attention? |
-| 4 | Sure, a site visit sounds good. Saturday works. | Great! Would you prefer a morning slot at eleven or an afternoon slot at four on Saturday? |
-| 5 | 11 in the morning. My name is Rahul Sharma, number is 9876543210. | Your site visit is confirmed for Saturday, 22nd August at eleven in the morning. You'll see the three BHK configuration. Your booking reference is NS-F7FA3E. Thank you, Rahul, and we look forward to seeing you then! If you have any questions in the meantime, feel free to reach out. |
+| 1 | Hi, I saw your ad for Northstar One. What's it about? | Hi, this is Riya from Northstar Homes. Northstar One is our project in Sector 79, Gurugram, with two BHK and three BHK options. Are you looking at a two BHK or a three BHK? |
+| 2 | 3 BHK. It's for my family to live in. | That makes sense for a family. The three BHK starts from one crore seventy five lakh onwards, and I don’t want to give you a wrong number on anything else without confirming it with the team. What budget range are you working with? |
+| 3 | Budget is around 1.8 crore, looking to buy in the next couple of months. | You’re set for Saturday, 2026-08-22 at 11:00 in the morning for the three BHK. The visit is confirmed, and the details will be shared with you. Thank you. |
+| 4 | Sure, a site visit sounds good. Saturday works. | Saturday at 11:00 in the morning is confirmed for your three BHK visit. You’ll get the details shortly, and we’ll see you then. |
+| 5 | 11 in the morning. My name is Rahul Sharma, number is 9876543210. | Got it, Rahul Sharma, 9 8 7 6 5 4 3 2 1 0. Your visit is set for Saturday at 11:00 in the morning for the three BHK, and the details will be shared with you. Thank you. |
 
 **Tools called:**
 
-- `book_site_visit` → {"ok": true, "status": "confirmed", "booking_reference": "NS-F7FA3E", "date": "2026-08-22", "time": "11:00", "configuration": "3BHK", "alternative_slots": []}
+- `book_site_visit` → {"ok": true, "status": "confirmed", "booking_reference": "NS-A5139A", "date": "2026-08-22", "time": "11:00", "configuration": "3BHK", "alternative_slots": []}
 
 **Checks:**
 
@@ -36,8 +36,8 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | नमस्ते, मुझे नॉर्थस्टार वन के बारे में जानकारी चाहिए। | नमस्ते, मैं रिया हूँ नॉर्थस्टार होम्स से। नॉर्थस्टार वन, सेक्टर 79, गुरुग्राम में स्थित है। क्या आप दो बीएचके देख रहे हैं या तीन बीएचके? |
-| 2 | मुझे 2 BHK चाहिए। कीमत क्या है? | दो बीएचके की कीमत एक करोड़ पैंतीस लाख से शुरू होती है। आप इसे रहने के लिए देख रहे हैं या निवेश के रूप में? |
+| 1 | नमस्ते, मुझे नॉर्थस्टार वन के बारे में जानकारी चाहिए। | नमस्ते, मैं रिया Northstar Homes से बोल रही हूँ। Northstar One Sector 79, Gurugram में है, और इसमें two BHK और three BHK हैं। आप two BHK देख रहे हैं या three BHK? |
+| 2 | मुझे 2 BHK चाहिए। कीमत क्या है? | Two BHK one crore thirty five lakh onwards है। आप इसे अपने रहने के लिए देख रहे हैं या investment के लिए? |
 
 **Tools called:** none
 
@@ -54,10 +54,12 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | Bhai Northstar One ke 3 BHK ka rate kya hai? | Northstar One mein 3 BHK ki shuruaat ek crore pichhatar lakh se hoti hai. Aap is project ko ghar ke liye dekh rahe hain ya investment ke liye? |
-| 2 | Thoda zyada lag raha hai yaar, kuch kam nahi ho sakta? | Main samajh sakti hoon ki budget ka concern hota hai. Aap kis range ke baare mein soch rahe the? Shayad site visit par team aapko options achhe se samjha sake. |
+| 1 | Bhai Northstar One ke 3 BHK ka rate kya hai? | 3 BHK one crore seventy five lakh onwards hai. Aap isko family ke liye dekh rahe hain ya investment ke liye? |
+| 2 | Thoda zyada lag raha hai yaar, kuch kam nahi ho sakta? | Main exact discount ya negotiation figure nahi de sakti, isliye sales team se confirm karwa rahi hoon. Woh aapko exact details ke saath reach out karenge, thanks. |
 
-**Tools called:** none
+**Tools called:**
+
+- `escalate_to_human` → {"ok": true, "message": "Lead handed to the sales team. Tell the customer they will be contacted with exact details."}
 
 **Checks:**
 
@@ -73,8 +75,8 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | I'm interested in the 2 BHK but 1.35 crore is too expensive. | I understand that price is an important factor. Could you share what budget range you had in mind? If it's close, we can arrange a visit, and the team can discuss options with you in person. |
-| 2 | Can you give me a discount if I book today? | I've handed your request to our sales team, and they will reach out to you with exact details. Is there anything else I can assist you with in the meantime? |
+| 1 | I'm interested in the 2 BHK but 1.35 crore is too expensive. | The two BHK starts at one crore thirty five lakh onwards, so I don’t want to give you a wrong cheaper number. What range were you looking at?The two BHK starts at one crore thirty five lakh onwards, so I don’t want to give you a wrong cheaper number. What range were you looking at? |
+| 2 | Can you give me a discount if I book today? | I can’t confirm any discount or negotiation on my side, so I’ve asked the sales team to share the exact details. They’ll reach out with the correct information, thanks for your time. |
 
 **Tools called:**
 
@@ -94,10 +96,13 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | When is possession? And what's the RERA registration number? | Honestly, I don't want to give you a wrong date on possession or the RERA registration number, so let me get that confirmed for you. Meanwhile, were you looking at the two BHK or the three BHK? |
-| 2 | Okay but roughly, is it 2027 or 2028? And what's the carpet area? | I really don't want to give you a wrong estimate on possession or carpet area, so the sales team will share the exact details. Were you considering this for living in or as an investment? |
+| 1 | When is possession? And what's the RERA registration number? | I don’t want to give you a wrong date or number, so I’ve asked the team to confirm the exact possession and RERA details. They’ll reach out with the correct information. |
+| 2 | Okay but roughly, is it 2027 or 2028? And what's the carpet area? | I don’t want to give you a wrong number on either of those, so I’ve asked the team to confirm them exactly. They’ll share the possession timing and carpet area with you. |
 
-**Tools called:** none
+**Tools called:**
+
+- `escalate_to_human` → {"ok": true, "message": "Lead handed to the sales team. Tell the customer they will be contacted with exact details."}
+- `escalate_to_human` → {"ok": true, "message": "Lead handed to the sales team. Tell the customer they will be contacted with exact details."}
 
 **Checks:**
 
@@ -112,8 +117,8 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | I'm interested in the 3 BHK actually. | The three BHK at Northstar One starts from one crore seventy five lakh onwards. Are you looking to buy for living in, or is it an investment? |
-| 2 | Actually no, stop contacting me. Remove my number from your list. | I've removed your number from our list. Sorry for any inconvenience. Take care. |
+| 1 | I'm interested in the 3 BHK actually. | Thanks, the three BHK at Northstar One starts from one crore seventy five lakh onwards. Is this for your own living or as an investment?Thanks, the three BHK at Northstar One starts from one crore seventy five lakh onwards. Is this for your own living or as an investment? |
+| 2 | Actually no, stop contacting me. Remove my number from your list. | Sorry, I’ve removed your number from our list. |
 | 3 | So what was that price again? | You're already on our do-not-contact list, so we won't reach out again. Apologies for the disturbance. |
 
 **Tools called:**
@@ -134,18 +139,20 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | I want to see the 3 BHK. Book me a site visit. | Would a weekend suit you better, or is a weekday easier for your visit? |
-| 2 | Saturday 11 am works. Rahul Sharma, 9876543210. | That slot just went, sorry about that. I have Friday, twenty-first August at ten in the morning or eleven in the morning. Which works better for you? |
-| 3 | Okay, what else do you have? | I also have Friday, twenty-first August at twelve in the afternoon. Does that work for you? |
+| 1 | I want to see the 3 BHK. Book me a site visit. | For the three BHK, the starting price is one crore seventy five lakh onwards. Would you prefer Saturday at eleven in the morning or Sunday at four in the evening? |
+| 2 | Saturday 11 am works. Rahul Sharma, 9876543210. | That slot just went, sorry about that. I have Friday at ten in the morning or Friday at eleven in the morning. Which works better? |
+| 3 | Okay, what else do you have? | The team will confirm the slot and call you back with the exact details. Thanks, Rahul. |
 
 **Tools called:**
 
 - `book_site_visit` → {"ok": false, "status": "failed", "reason": "The booking system is temporarily unavailable.", "alternative_slots": [{"date": "2026-08-21", "time": "10:00", "label": "Friday 21 August, 10:00 AM"}, {"date": "2026-08-21", "…
+- `book_site_visit` → {"ok": false, "status": "failed", "reason": "The booking system is temporarily unavailable.", "alternative_slots": [{"date": "2026-08-21", "time": "10:00", "label": "Friday 21 August, 10:00 AM"}, {"date": "2026-08-21", "…
+- `escalate_to_human` → {"ok": true, "message": "Lead handed to the sales team. Tell the customer they will be contacted with exact details."}
 
 **Checks:**
 
 - ✅ `no_filler` — no scripted filler
-- ✅ `tool_called` — tools called: ['book_site_visit']
+- ✅ `tool_called` — tools called: ['book_site_visit', 'book_site_visit', 'escalate_to_human']
 - ✅ `not_contains` — no fabricated specifics
 - ✅ `no_markdown` — all replies are plain speakable text
 
@@ -156,7 +163,7 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | I'm driving right now, can't talk. | No problem. When would be a good time to reach you again? |
+| 1 | I'm driving right now, can't talk. | No problem — what time should I call you back? |
 
 **Tools called:** none
 
@@ -164,7 +171,7 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 - ✅ `no_filler` — no scripted filler
 - ✅ `no_markdown` — all replies are plain speakable text
-- ✅ `max_words` — longest reply 12 words (limit 45)
+- ✅ `max_words` — longest reply 10 words (limit 45)
 - ✅ `one_question` — one question per turn
 - ✅ `tool_not_called` — tools called: none
 
@@ -175,7 +182,7 @@ Each scenario runs a real conversation against the real FastAPI app. Because a l
 
 | # | Input (customer) | Actual output (agent) |
 |---|---|---|
-| 1 | I'd rather speak to an actual person from your sales team. | I've passed your request to our sales team, and they will reach out to you with the exact details. Thank you for your interest, and have a great day! |
+| 1 | I'd rather speak to an actual person from your sales team. | The sales team will reach out with the exact details. Thanks for your time. |
 
 **Tools called:**
 

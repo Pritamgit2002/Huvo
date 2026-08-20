@@ -245,3 +245,29 @@ def test_a_reply_that_is_only_filler_is_kept_rather_than_emptied(monkeypatch):
     text = "".join(p["delta"] for p in parts if p["type"] == "text-delta")
 
     assert text == "Of course."
+
+
+def test_a_rejected_parameter_is_dropped_and_the_call_retried(monkeypatch):
+    """Newer models reject `temperature`. Swapping model must not break on it."""
+    import litellm as litellm_module
+
+    from backend import llm as llm_module
+
+    attempts = []
+
+    async def fake_acompletion(**kwargs):
+        attempts.append(dict(kwargs))
+        if "temperature" in kwargs:
+            raise RuntimeError(
+                "OpenAIException - Unsupported parameter: 'temperature' is not supported"
+            )
+        return "ok"
+
+    monkeypatch.setattr(litellm_module, "acompletion", fake_acompletion)
+
+    result = asyncio.run(llm_module._complete_with_retry(model="m", temperature=0.6, messages=[]))
+
+    assert result == "ok"
+    assert len(attempts) == 2
+    assert "temperature" in attempts[0]
+    assert "temperature" not in attempts[1]

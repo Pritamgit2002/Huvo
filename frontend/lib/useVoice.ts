@@ -125,6 +125,24 @@ export function useVoice({ onTranscript }: Options) {
     // The customer talking over the agent should cut the agent off, as on a call.
     stopSpeaking();
 
+    // A blocked microphone and a missing one fail the same way otherwise, and
+    // the fix is completely different, so check before asking.
+    try {
+      const status = await navigator.permissions.query({
+        name: "microphone" as PermissionName,
+      });
+      if (status.state === "denied") {
+        setError(
+          "Microphone is blocked for this site. Click the icon at the left of the " +
+            "address bar, set Microphone to Allow, then reload. Embedded preview " +
+            "panes often block it — open http://localhost:3000 in Chrome directly.",
+        );
+        return;
+      }
+    } catch {
+      // Permissions API is not available everywhere; fall through and just ask.
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },

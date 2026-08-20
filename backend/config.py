@@ -34,7 +34,10 @@ class Settings(BaseSettings):
     # Voice. Speech-to-text and text-to-speech also go through LiteLLM, so the
     # provider swaps the same way the chat model does.
     voice_enabled: bool = True
-    stt_model: str = "whisper-1"
+    # gpt-4o-transcribe, not whisper-1: on Indian-accented Hinglish whisper-1
+    # produces near-garbage ("भयमज, 3 BHK, 6 HEI") where this transcribes
+    # cleanly, and it is roughly twice as fast.
+    stt_model: str = "gpt-4o-transcribe"
     tts_model: str = "gpt-4o-mini-tts"
     tts_voice: str = "nova"
     tts_instructions: str = (

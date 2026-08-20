@@ -203,3 +203,36 @@ def test_chat_endpoint_records_the_mode(monkeypatch, client):
         list(response.iter_lines())
 
     assert client.get("/api/session/v1").json()["mode"] == "voice"
+
+
+def test_transcription_falls_back_when_verbose_json_is_rejected(monkeypatch):
+    """Some transcription models reject verbose_json; losing the detected
+    language is better than losing transcription entirely."""
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get("response_format") == "verbose_json":
+            raise RuntimeError("response_format 'verbose_json' is not compatible")
+        return SimpleNamespace(text="Mujhe 3 BHK chahiye")
+
+    monkeypatch.setattr(litellm, "atranscription", fake)
+
+    result = asyncio.run(voice.transcribe(b"audio", "audio/webm"))
+
+    assert result.text == "Mujhe 3 BHK chahiye"
+    assert result.language is None
+    assert len(calls) == 2
+    assert "response_format" not in calls[1]
+    # The domain hint must survive the retry - it is what fixes Hinglish.
+    assert calls[1]["prompt"] == voice.DOMAIN_HINT
+
+
+def test_a_real_transcription_error_is_not_swallowed_by_the_fallback(monkeypatch):
+    async def fake(**kwargs):
+        raise RuntimeError("invalid api key")
+
+    monkeypatch.setattr(litellm, "atranscription", fake)
+
+    with pytest.raises(voice.VoiceError):
+        asyncio.run(voice.transcribe(b"audio", "audio/webm"))
