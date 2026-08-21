@@ -208,6 +208,9 @@ export function Conversation({
             speaking={voice.speaking}
             busy={busy}
             error={voice.error}
+            devices={voice.devices}
+            deviceId={voice.deviceId}
+            onSelectDevice={voice.setDeviceId}
             onStart={() => {
               if (!voiceMode) setVoiceMode(true);
               void voice.startRecording();

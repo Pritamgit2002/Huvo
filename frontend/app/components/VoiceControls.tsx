@@ -10,6 +10,9 @@ interface Props {
   speaking: boolean;
   busy: boolean;
   error: string | null;
+  devices: MediaDeviceInfo[];
+  deviceId: string | null;
+  onSelectDevice: (id: string | null) => void;
   onStart: () => void;
   onStop: () => void;
   onStopSpeaking: () => void;
@@ -32,6 +35,9 @@ export function VoiceControls({
   speaking,
   busy,
   error,
+  devices,
+  deviceId,
+  onSelectDevice,
   onStart,
   onStop,
   onStopSpeaking,
@@ -76,6 +82,23 @@ export function VoiceControls({
         />
         {recording ? "Stop and send" : "Speak"}
       </button>
+
+      {devices.length > 1 ? (
+        <select
+          value={deviceId ?? ""}
+          onChange={(event) => onSelectDevice(event.target.value || null)}
+          disabled={recording || transcribing}
+          title="Choose which microphone to use"
+          className="rounded-full border border-line bg-background px-2 py-1 text-[11px] text-foreground outline-none disabled:opacity-40"
+        >
+          <option value="">System default mic</option>
+          {devices.map((device, index) => (
+            <option key={device.deviceId} value={device.deviceId}>
+              {device.label || `Microphone ${index + 1}`}
+            </option>
+          ))}
+        </select>
+      ) : null}
 
       {recording ? (
         <span className="flex items-center gap-1.5 text-[11px] text-muted">

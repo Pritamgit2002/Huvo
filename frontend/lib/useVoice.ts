@@ -127,6 +127,8 @@ interface Options {
   onTranscript: (text: string) => void;
 }
 
+const DEVICE_STORAGE_KEY = "voice.inputDeviceId";
+
 /**
  * Microphone capture and speech playback.
  *
@@ -145,6 +147,10 @@ export function useVoice({ onTranscript }: Options) {
   // Live input level, 0-1. Shown while recording so a dead microphone is
   // visible immediately rather than being discovered after transcription.
   const [level, setLevel] = useState(0);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  // Which input to request. null means "let the browser/OS pick" — the
+  // behaviour that silently grabs a monitor's built-in mic on some Macs.
+  const [deviceId, setDeviceIdState] = useState<string | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -162,7 +168,43 @@ export function useVoice({ onTranscript }: Options) {
         typeof MediaRecorder !== "undefined" &&
         !!navigator.mediaDevices?.getUserMedia,
     );
+    try {
+      const saved = window.localStorage.getItem(DEVICE_STORAGE_KEY);
+      if (saved) setDeviceIdState(saved);
+    } catch {
+      // Storage can be unavailable (private mode, disabled) - default is fine.
+    }
   }, []);
+
+  const setDeviceId = useCallback((id: string | null) => {
+    setDeviceIdState(id);
+    try {
+      if (id) window.localStorage.setItem(DEVICE_STORAGE_KEY, id);
+      else window.localStorage.removeItem(DEVICE_STORAGE_KEY);
+    } catch {
+      // Non-fatal - the choice just will not survive a reload.
+    }
+  }, []);
+
+  // Device labels are blank until permission has been granted at least once,
+  // so this is called both on mount and right after a stream is obtained.
+  const refreshDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      setDevices(all.filter((d) => d.kind === "audioinput"));
+    } catch {
+      // Diagnostic only - recording still works with the default device.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshDevices();
+    navigator.mediaDevices?.addEventListener?.("devicechange", refreshDevices);
+    return () => {
+      navigator.mediaDevices?.removeEventListener?.("devicechange", refreshDevices);
+    };
+  }, [refreshDevices]);
 
   const stopMetering = useCallback(() => {
     if (meterTimerRef.current) {
@@ -306,10 +348,28 @@ export function useVoice({ onTranscript }: Options) {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
+      const constraints: MediaTrackConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+      };
+      if (deviceId) constraints.deviceId = { exact: deviceId };
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+      } catch (err) {
+        // The saved device unplugged or vanished since it was picked - fall
+        // back to the default rather than failing outright.
+        if (deviceId && err instanceof Error && err.name === "OverconstrainedError") {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+          });
+        } else {
+          throw err;
+        }
+      }
       streamRef.current = stream;
+      void refreshDevices();
 
       // An OS-level block shows up here: permission granted, track delivered,
       // but muted at source.
@@ -399,7 +459,7 @@ export function useVoice({ onTranscript }: Options) {
       releaseMicrophone();
       setError("Microphone access was blocked. Allow it in your browser settings.");
     }
-  }, [onTranscript, releaseMicrophone, startMetering, stopSpeaking]);
+  }, [deviceId, onTranscript, refreshDevices, releaseMicrophone, startMetering, stopSpeaking]);
 
   const stopRecording = useCallback(() => {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
@@ -428,6 +488,9 @@ export function useVoice({ onTranscript }: Options) {
     transcribing,
     speaking,
     error,
+    devices,
+    deviceId,
+    setDeviceId,
     startRecording,
     stopRecording,
     speak,
