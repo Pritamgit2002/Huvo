@@ -77,6 +77,18 @@ class SetDoNotContactArgs(BaseModel):
     reason: str = Field(description="What the customer said, in a few words.")
 
 
+class FlagUnhandledArgs(BaseModel):
+    """Silent bookkeeping: record that a customer question could not be answered."""
+
+    kind: Literal["unknown_fact", "off_topic"] = Field(
+        description=(
+            "'unknown_fact' for a real-estate question outside your KNOWN FACTS. "
+            "'off_topic' for something unrelated to Northstar One."
+        )
+    )
+    detail: str = Field(description="The question or topic, in a few words.")
+
+
 # --------------------------------------------------------------------------
 # Tool results
 # --------------------------------------------------------------------------
@@ -136,6 +148,7 @@ class LeadState(BaseModel):
     escalation_reason: str | None = None
     do_not_contact: bool = False
     unknown_question_count: int = 0
+    off_topic_count: int = 0
 
     def summary_line(self) -> str:
         """Compact 'known so far' line injected into the system prompt each turn."""

@@ -80,6 +80,12 @@ def _runtime_context(session: Session) -> str:
             "You have already hit two questions you could not answer. Stop absorbing them. "
             "Tell the customer the sales team will share exact details and escalate now.",
         ]
+    if session.state.off_topic_count >= 2:
+        lines += [
+            "",
+            "You have already redirected them off-topic once and they persisted. Stop engaging "
+            "with the off-topic content. Close the conversation politely now.",
+        ]
     if session.state.booking_attempts >= 2:
         lines += [
             "",

@@ -21,6 +21,7 @@ from .models import (
     BookingStatus,
     BookSiteVisitArgs,
     EscalateToHumanArgs,
+    FlagUnhandledArgs,
     Session,
     SetDoNotContactArgs,
     SimpleToolResult,
@@ -29,11 +30,13 @@ from .models import (
 BOOK_SITE_VISIT = "book_site_visit"
 ESCALATE_TO_HUMAN = "escalate_to_human"
 SET_DO_NOT_CONTACT = "set_do_not_contact"
+FLAG_UNHANDLED = "flag_unhandled"
 
 _ARG_MODELS = {
     BOOK_SITE_VISIT: BookSiteVisitArgs,
     ESCALATE_TO_HUMAN: EscalateToHumanArgs,
     SET_DO_NOT_CONTACT: SetDoNotContactArgs,
+    FLAG_UNHANDLED: FlagUnhandledArgs,
 }
 
 
@@ -104,6 +107,8 @@ def dispatch(session: Session, name: str, raw_arguments: str) -> dict[str, Any]:
         return _do_booking(session, args)
     if name == ESCALATE_TO_HUMAN:
         return _do_escalation(session, args)
+    if name == FLAG_UNHANDLED:
+        return _do_flag_unhandled(session, args)
     return _do_do_not_contact(session, args)
 
 
@@ -160,6 +165,18 @@ def _do_escalation(session: Session, args: EscalateToHumanArgs) -> dict[str, Any
         ok=True,
         message="Lead handed to the sales team. Tell the customer they will be contacted with exact details.",
     ).model_dump()
+
+
+def _do_flag_unhandled(session: Session, args: FlagUnhandledArgs) -> dict[str, Any]:
+    state = session.state
+    if args.kind == "unknown_fact":
+        state.unknown_question_count += 1
+    else:
+        state.off_topic_count += 1
+    store.append_turn(
+        session, "tool", f"flag_unhandled -> {args.kind}: {args.detail}", tool_name=FLAG_UNHANDLED
+    )
+    return SimpleToolResult(ok=True, message="Noted.").model_dump()
 
 
 def _do_do_not_contact(session: Session, args: SetDoNotContactArgs) -> dict[str, Any]:

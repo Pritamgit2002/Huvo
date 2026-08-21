@@ -25,6 +25,7 @@ export interface LeadState {
   escalation_reason: string | null;
   do_not_contact: boolean;
   unknown_question_count: number;
+  off_topic_count: number;
 }
 
 export interface BookingToolOutput {
